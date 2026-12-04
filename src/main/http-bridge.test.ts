@@ -728,6 +728,37 @@ async function main() {
 			'no clearance, no UA override'
 		);
 
+		{
+			const DISPLAY_KEY = 'SENTINEL-display-key-value-0123456789abcdefgh';
+			resetCalls();
+			warnCalls.length = 0;
+			const config = {
+				method: 'get',
+				baseURL: 'https://store.test/wp-json/wcpos/v2',
+				url: 'orders',
+				headers: { 'X-WCPOS-Display-Key': DISPLAY_KEY },
+			};
+			responder = () =>
+				new Response(JSON.stringify({ reason: 'server failure' }), {
+					status: 500,
+					headers: { 'Content-Type': 'application/json' },
+				});
+			const badResponse = await handler(undefined, { type: 'request', config });
+			assert.equal(badResponse.code, 'ERR_BAD_RESPONSE');
+
+			responder = () => {
+				throw new Error('net::ERR_CONNECTION_REFUSED');
+			};
+			const networkFailure = await handler(undefined, { type: 'request', config });
+			assert.equal(networkFailure.code, 'ERR_NETWORK');
+			assert.equal(errorCalls.length, 2);
+			assert.ok(!JSON.stringify([debugCalls, warnCalls, errorCalls]).includes(DISPLAY_KEY));
+			assert.equal(
+				(fetchCalls[0]?.init?.headers as Headers).get('x-wcpos-display-key'),
+				DISPLAY_KEY
+			);
+		}
+
 		// A silent early exit (an unsettled await draining the event loop) would look
 		// identical to a pass, so completion is asserted with an explicit marker.
 		console.log('SUITE-COMPLETE');

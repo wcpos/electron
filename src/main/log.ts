@@ -60,8 +60,10 @@ if (!isDevelopment) {
 		dataCollection: {
 			userInfo: false,
 			cookies: false,
+			// X-WCPOS-Display-Key (customer display, sent through the http-request IPC from
+			// app 2.0.5) is named outright, not left to the SDK's built-in sensitive-key list.
 			httpHeaders: {
-				request: { deny: ['forwarded', '-ip', 'remote-', 'via', '-user'] },
+				request: { deny: ['forwarded', '-ip', 'remote-', 'via', '-user', 'x-wcpos-display-key'] },
 				response: { deny: ['forwarded', '-ip', 'remote-', 'via', '-user'] },
 			},
 			httpBodies: [],
