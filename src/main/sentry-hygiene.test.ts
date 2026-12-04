@@ -259,7 +259,7 @@ try {
 			userInfo: false,
 			cookies: false,
 			httpHeaders: {
-				request: { deny: ['forwarded', '-ip', 'remote-', 'via', '-user'] },
+				request: { deny: ['forwarded', '-ip', 'remote-', 'via', '-user', 'x-wcpos-display-key'] },
 				response: { deny: ['forwarded', '-ip', 'remote-', 'via', '-user'] },
 			},
 			httpBodies: [],
