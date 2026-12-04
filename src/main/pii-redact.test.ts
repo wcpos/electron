@@ -26,6 +26,12 @@ const MASKS: [string, string][] = [
 	['555-123-4567', '[PHONE]'],
 	['+1 (555) 123-4567', '[PHONE]'],
 	['call 0412 345 678.', 'call [PHONE].'],
+	['2026-11-16 612 345 678', '2026-11-16 [PHONE]'],
+	['call 612 345 678 699 111 222', 'call [PHONE]'],
+	['+34\u00a0612\u00a0345\u00a0678', '[PHONE]'],
+	['+34\u202f612\u202f345\u202f678', '[PHONE]'],
+	['jane%2540example.com', '[EMAIL]'],
+	['/orders?email=jane%2540example.com', '/orders?email=[EMAIL]'],
 ];
 
 const PRESERVES = [
@@ -53,6 +59,7 @@ const PRESERVES = [
 	'HTTP 503',
 	'1234567.89',
 	'https://[REDACTED]@shop.example.com/wp-json',
+	'192.168.100.200 10.10.10.10',
 ];
 
 for (const [input, expected] of MASKS) {
@@ -101,6 +108,12 @@ assert.equal(
 	maskPersonalDataInBreadcrumb({ data: { 'url.query': 'page=2&per_page=10' } })?.data['url.query'],
 	'page=2&per_page=10',
 	'preserves a non-personal breadcrumb query without adding a question mark'
+);
+
+assert.equal(
+	maskPersonalDataInEvent({ message: 'send to jane%2540example.com failed' })?.message,
+	'send to [EMAIL] failed',
+	'masks a double-encoded email in an event message'
 );
 
 const sdkContexts = () => ({

@@ -6,6 +6,7 @@ ref=$(sed 's/^[[:space:]]*//;s/[[:space:]]*$//' .monorepo-ref)
 readonly pairs=(
   "scripts/patch-rxdb-premium-sqlite-query-translation.mjs:scripts/patch-rxdb-premium-sqlite-query-translation.mjs"
   "scripts/rxdb-premium-sqlite-query-translation.test.mjs:scripts/rxdb-premium-sqlite-query-translation.test.mjs"
+  "src/main/redact.ts:packages/utils/src/logger/redact.ts"
 )
 readonly fix="copy the monorepo file over the local one, or bump .monorepo-ref"
 tmp=$(mktemp)
