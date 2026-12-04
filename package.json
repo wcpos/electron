@@ -38,7 +38,7 @@
 	},
 	"main": ".webpack/main",
 	"scripts": {
-		"postinstall": "node scripts/patch-rxdb-premium-sqlite-query-translation.mjs",
+		"postinstall": "node scripts/patch-rxdb-premium-sqlite-query-translation.mjs && node scripts/patch-rxdb-premium-open-write-count.mjs",
 		"test:import-renderer": "node --test scripts/import-renderer.test.mjs",
 		"test:renderer-rxdb": "node --test scripts/check-renderer-rxdb.test.mjs",
 		"test:smoke-packaged-unit": "node --test scripts/smoke-packaged-app.test.mjs",
@@ -46,7 +46,7 @@
 		"dev": "NODE_ENV=\"development\" electron-forge start --enable-logging",
 		"renderer:import": "node scripts/import-renderer.mjs",
 		"rebuild:all": "electron-rebuild -f -o usb",
-		"patch:premium": "node scripts/patch-rxdb-premium-sqlite-query-translation.mjs",
+		"patch:premium": "node scripts/patch-rxdb-premium-sqlite-query-translation.mjs && node scripts/patch-rxdb-premium-open-write-count.mjs",
 		"package": "pnpm run patch:premium && DEBUG=electron-osx-sign* electron-forge package",
 		"make": "pnpm run patch:premium && electron-forge make",
 		"publish-app": "pnpm run patch:premium && electron-forge publish",
@@ -98,7 +98,8 @@
 		"test:sqlite-basics-node": "ts-node src/main/sqlite-basics-node.test.ts",
 		"test:rxdb-storage": "ts-node src/main/rxdb-storage.test.ts",
 		"test:purge-legacy-databases": "ts-node src/main/purge-legacy-databases.test.ts",
-		"test:sqlite-query-translation": "node --test scripts/rxdb-premium-sqlite-query-translation.test.mjs"
+		"test:sqlite-query-translation": "node --test scripts/rxdb-premium-sqlite-query-translation.test.mjs",
+		"test:open-write-count": "node --test scripts/rxdb-premium-open-write-count.test.mjs"
 	},
 	"dependencies": {
 		"@novu/js": "3.19.2",
