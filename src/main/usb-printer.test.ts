@@ -101,6 +101,7 @@ async function main() {
 	require('./usb-printer');
 	const handler = handlers.get('print-raw-usb');
 	assert.ok(handler, 'print-raw-usb handler must be registered');
+	assert.ok(handlers.has('usb-query-model'), 'usb-query-model handler must be registered');
 
 	const key = buildUsbKey({
 		vid: device.deviceDescriptor.idVendor,

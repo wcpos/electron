@@ -1,4 +1,3 @@
-import { ipcMain } from 'electron';
 import {
 	type Device,
 	type Endpoint,
@@ -168,86 +167,80 @@ function findUsbDevice(key: string): Device | undefined {
 	);
 }
 
-// Registered on ipcMain directly: the typed channel ('usb-query-model' in
-// packages/printer/src/ipc/channels.cts) lands with wcpos/monorepo#1884; until that merges the
-// renderer allowlist does not carry it and the helper simply gets null.
-ipcMain.handle(
-	'usb-query-model',
-	async (_event, args: { device: string }): Promise<string | null> => {
-		const startedAt = Date.now();
-		const device = findUsbDevice(args.device);
-		if (!device) {
-			logger.info(`[usb] model query: ${args.device} not present (${Date.now() - startedAt}ms)`);
-			return null;
+handleIpc('usb-query-model', async (_event, args): Promise<string | null> => {
+	const startedAt = Date.now();
+	const device = findUsbDevice(args.device);
+	if (!device) {
+		logger.info(`[usb] model query: ${args.device} not present (${Date.now() - startedAt}ms)`);
+		return null;
+	}
+	let iface: UsbInterface | undefined;
+	let claimed = false;
+	let detachedKernelDriver = false;
+	try {
+		device.open();
+		iface = device.interfaces?.find((i) => i.descriptor.bInterfaceClass === USB_PRINTER_CLASS);
+		if (!iface) throw new Error('no printer-class interface');
+		if (process.platform === 'linux' && iface.isKernelDriverActive()) {
+			iface.detachKernelDriver();
+			detachedKernelDriver = true;
 		}
-		let iface: UsbInterface | undefined;
-		let claimed = false;
-		let detachedKernelDriver = false;
-		try {
-			device.open();
-			iface = device.interfaces?.find((i) => i.descriptor.bInterfaceClass === USB_PRINTER_CLASS);
-			if (!iface) throw new Error('no printer-class interface');
-			if (process.platform === 'linux' && iface.isKernelDriverActive()) {
-				iface.detachKernelDriver();
-				detachedKernelDriver = true;
-			}
-			iface.claim();
-			claimed = true;
-			const out = iface.endpoints.find(
-				(e: Endpoint) => e.direction === 'out' && e.transferType === usb.LIBUSB_TRANSFER_TYPE_BULK
-			) as OutEndpoint | undefined;
-			const inEndpoint = iface.endpoints.find(
-				(e: Endpoint) => e.direction === 'in' && e.transferType === usb.LIBUSB_TRANSFER_TYPE_BULK
-			) as InEndpoint | undefined;
-			if (!out || !inEndpoint) throw new Error('no bulk IN/OUT endpoint pair');
-			// Both directions get the cap: a printer that stalls while receiving must not hang setup.
-			out.timeout = USB_MODEL_QUERY_TIMEOUT_MS;
-			inEndpoint.timeout = USB_MODEL_QUERY_TIMEOUT_MS;
-			await new Promise<void>((resolve, reject) => {
-				out.transfer(GS_I_MODEL_NAME, (err) => (err ? reject(err) : resolve()));
-			});
-			const reply = await new Promise<Buffer>((resolve, reject) => {
-				inEndpoint.transfer(USB_MODEL_REPLY_BYTES, (err, data) =>
-					err ? reject(err) : resolve(data ?? Buffer.alloc(0))
-				);
-			});
-			const model = parseUsbModelReply(reply);
-			logger.info(
-				`[usb] model query ${args.device}: ${model ?? '(no answer)'} in ${Date.now() - startedAt}ms`
+		iface.claim();
+		claimed = true;
+		const out = iface.endpoints.find(
+			(e: Endpoint) => e.direction === 'out' && e.transferType === usb.LIBUSB_TRANSFER_TYPE_BULK
+		) as OutEndpoint | undefined;
+		const inEndpoint = iface.endpoints.find(
+			(e: Endpoint) => e.direction === 'in' && e.transferType === usb.LIBUSB_TRANSFER_TYPE_BULK
+		) as InEndpoint | undefined;
+		if (!out || !inEndpoint) throw new Error('no bulk IN/OUT endpoint pair');
+		// Both directions get the cap: a printer that stalls while receiving must not hang setup.
+		out.timeout = USB_MODEL_QUERY_TIMEOUT_MS;
+		inEndpoint.timeout = USB_MODEL_QUERY_TIMEOUT_MS;
+		await new Promise<void>((resolve, reject) => {
+			out.transfer(GS_I_MODEL_NAME, (err) => (err ? reject(err) : resolve()));
+		});
+		const reply = await new Promise<Buffer>((resolve, reject) => {
+			inEndpoint.transfer(USB_MODEL_REPLY_BYTES, (err, data) =>
+				err ? reject(err) : resolve(data ?? Buffer.alloc(0))
 			);
-			return model;
-		} catch (err) {
-			logger.info(
-				`[usb] model query ${args.device} failed after ${Date.now() - startedAt}ms: ${String(err)}`
-			);
-			return null;
-		} finally {
-			if (iface && claimed) {
-				await new Promise<void>((resolve) => {
-					try {
-						iface?.release(true, () => resolve());
-					} catch {
-						resolve();
-					}
-				});
-			}
-			// release() does not give usblp its interface back, and a claim that threw after the
-			// detach left it just as bare: a query must leave Linux as it found it either way.
-			if (iface && detachedKernelDriver) {
+		});
+		const model = parseUsbModelReply(reply);
+		logger.info(
+			`[usb] model query ${args.device}: ${model ?? '(no answer)'} in ${Date.now() - startedAt}ms`
+		);
+		return model;
+	} catch (err) {
+		logger.info(
+			`[usb] model query ${args.device} failed after ${Date.now() - startedAt}ms: ${String(err)}`
+		);
+		return null;
+	} finally {
+		if (iface && claimed) {
+			await new Promise<void>((resolve) => {
 				try {
-					iface.attachKernelDriver();
-				} catch (attachErr) {
-					logger.debug(`[usb] could not reattach the kernel driver: ${String(attachErr)}`);
+					iface?.release(true, () => resolve());
+				} catch {
+					resolve();
 				}
-			}
+			});
+		}
+		// release() does not give usblp its interface back, and a claim that threw after the
+		// detach left it just as bare: a query must leave Linux as it found it either way.
+		if (iface && detachedKernelDriver) {
 			try {
-				device.close();
-			} catch {
-				// already closed
+				iface.attachKernelDriver();
+			} catch (attachErr) {
+				logger.debug(`[usb] could not reattach the kernel driver: ${String(attachErr)}`);
 			}
+		}
+		try {
+			device.close();
+		} catch {
+			// already closed
 		}
 	}
-);
+});
 
 handleIpc('usb-discovery', async (event): Promise<UsbPrinterInfo[]> => {
 	// Windows: libusb can enumerate USB printers but cannot claim them — plug-and-play
