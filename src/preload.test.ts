@@ -6,7 +6,6 @@ import path from 'node:path';
 import { IPC_RENDERER_KEY_PREFIX } from 'rxdb/plugins/electron';
 
 import { INVOKE_CHANNELS, SEND_CHANNELS } from './ipc-channels';
-import { PRELOAD_EXTRA_INVOKE_CHANNELS } from './preload-channels';
 
 import type { TypedIpcRenderer } from './ipc-channels';
 
@@ -403,7 +402,7 @@ async function main() {
 	);
 	for (const channel of registeredInvokeChannels) {
 		assert.ok(
-			[...INVOKE_CHANNELS, ...PRELOAD_EXTRA_INVOKE_CHANNELS].includes(channel as never),
+			(INVOKE_CHANNELS as readonly string[]).includes(channel),
 			`main registers invoke channel '${channel}' but the preload allowlist does not permit it — ` +
 				'the renderer will get "Channel ' +
 				channel +
@@ -420,6 +419,38 @@ async function main() {
 			`main listens on send channel '${channel}' but the preload allowlist does not permit it`
 		);
 	}
+
+	// The exact invoke allowlist. Adding or dropping a channel must change this list on purpose:
+	// each name is probed through the real bridge, and a name outside it is refused before IPC.
+	const EXPECTED_INVOKE_CHANNELS = [
+		'auth:prompt',
+		'clearData:request',
+		'http-request',
+		'novu',
+		'print-epos-http',
+		'print-raw-serial',
+		'print-raw-tcp',
+		'print-raw-usb',
+		'printer-discovery',
+		'purgeLegacyDatabases',
+		'serial-discovery',
+		'storage:measure',
+		'usb-discovery',
+		'usb-query-model',
+	];
+	assert.deepEqual([...new Set<string>(INVOKE_CHANNELS)].sort(), EXPECTED_INVOKE_CHANNELS);
+	for (const channel of EXPECTED_INVOKE_CHANNELS) {
+		await exposedIpcRenderer.invoke(channel, undefined);
+		assert.equal(
+			invokeCalls[invokeCalls.length - 1]?.channel,
+			channel,
+			`preload must forward the '${channel}' invoke channel to main`
+		);
+	}
+	await assert.rejects(
+		exposedIpcRenderer.invoke('not-an-allowlisted-channel', undefined),
+		/Channel not-an-allowlisted-channel is not allowed/
+	);
 
 	// The specific regression, exercised through the real bridge rather than the list.
 	await exposedIpcRenderer.invoke('http-request', {

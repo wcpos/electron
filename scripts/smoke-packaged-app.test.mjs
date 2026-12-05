@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { findPageTarget } from './smoke-packaged-app.mjs';
+import { crossCheckArtifact, findPageTarget } from './smoke-packaged-app.mjs';
 
 const script = fileURLToPath(new URL('./smoke-packaged-app.mjs', import.meta.url));
 const wait = (ms) =>
@@ -58,4 +60,41 @@ test('closes the loopback server when temporary-profile setup fails', async () =
 
 	assert.deepEqual(result, { code: 1, signal: null });
 	assert.match(stderr, /ENOENT/);
+});
+
+/** A fake .app with the two halves the static cross-check reads; `omit` drops one of them. */
+function fakeApp(t, { preload = "const INVOKE_CHANNELS = ['http-request', 'novu'];", renderer = true } = {}) {
+	const appDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wcpos-smoke-fixture-'));
+	t.after(() => fs.rmSync(appDir, { recursive: true, force: true }));
+	const resources = path.join(appDir, 'Contents', 'Resources');
+	if (preload !== null) {
+		const preloadDir = path.join(resources, 'app', '.webpack', 'renderer', 'main_window');
+		fs.mkdirSync(preloadDir, { recursive: true });
+		fs.writeFileSync(path.join(preloadDir, 'preload.js'), preload);
+	}
+	if (renderer) {
+		const jsDir = path.join(resources, 'dist', '_expo', 'static', 'js', 'web');
+		fs.mkdirSync(jsDir, { recursive: true });
+		fs.writeFileSync(path.join(jsDir, 'entry.js'), "window.ipcRenderer.invoke('http-request', {});");
+	}
+	return appDir;
+}
+
+test('the static cross-check passes a self-consistent artifact', (t) => {
+	assert.doesNotThrow(() => crossCheckArtifact(fakeApp(t)));
+});
+
+test('the static cross-check fails when the packaged preload is missing', (t) => {
+	assert.throws(() => crossCheckArtifact(fakeApp(t, { preload: null })), /preload not found/);
+});
+
+test('the static cross-check fails when the preload has no readable INVOKE_CHANNELS', (t) => {
+	assert.throws(
+		() => crossCheckArtifact(fakeApp(t, { preload: 'const allowed = channels();' })),
+		/could not read INVOKE_CHANNELS/
+	);
+});
+
+test('the static cross-check fails when the renderer bundle is missing', (t) => {
+	assert.throws(() => crossCheckArtifact(fakeApp(t, { renderer: false })), /renderer bundle not found/);
 });

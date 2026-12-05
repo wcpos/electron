@@ -94,29 +94,20 @@ const readIfPresent = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'ut
  * Compare the two halves of the shipped artifact against each other. No repo
  * source is consulted — the point is that the build is self-consistent.
  */
-function crossCheckArtifact(appDir) {
+export function crossCheckArtifact(appDir) {
 	const resources = path.join(appDir, 'Contents', 'Resources');
 	const preload = readIfPresent(
 		path.join(resources, 'app', '.webpack', 'renderer', 'main_window', 'preload.js')
 	);
-	if (!preload) {
-		console.log('smoke: preload not found at the expected path — skipping the static cross-check');
-		return;
-	}
+	if (!preload) fail('preload not found at the expected path, so the static cross-check cannot run');
 
 	const allowlistMatch = preload.match(/INVOKE_CHANNELS\s*=\s*\[([^\]]*)\]/);
-	if (!allowlistMatch) {
-		console.log('smoke: could not read INVOKE_CHANNELS from the preload — skipping the static cross-check');
-		return;
-	}
+	if (!allowlistMatch) fail('could not read INVOKE_CHANNELS from the packaged preload');
 	const allowed = new Set([...allowlistMatch[1].matchAll(/['"]([^'"]+)['"]/g)].map((m) => m[1]));
 	if (allowed.size === 0) fail('the packaged preload permits no invoke channels at all');
 
 	const jsDir = path.join(resources, 'dist', '_expo', 'static', 'js', 'web');
-	if (!fs.existsSync(jsDir)) {
-		console.log('smoke: renderer bundle not found — skipping the static cross-check');
-		return;
-	}
+	if (!fs.existsSync(jsDir)) fail(`renderer bundle not found at ${jsDir}`);
 	const invoked = new Set();
 	for (const file of fs.readdirSync(jsDir).filter((f) => f.endsWith('.js'))) {
 		const source = fs.readFileSync(path.join(jsDir, file), 'utf8');
