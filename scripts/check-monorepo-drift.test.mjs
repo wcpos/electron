@@ -62,6 +62,14 @@ const CASES = {
         { "ipc.ts": channels(["a"], ["s"], ["o"]).replace("\t'a',", "\t'a',\n\t// 'usb-query-model',\n\t/* 'novu', */") },
         { "channels.cts": channels(["a", "usb-query-model"], ["s"], ["o"]) },
       ],
+      "a commented-out declaration ahead of the real one": [
+        { "ipc.ts": channels(["a"], ["s"], ["o"]) },
+        { "channels.cts": `/* export const INVOKE_CHANNELS = ['a']; */\n${channels(["a", "usb-query-model"], ["s"], ["o"])}` },
+      ],
+      "a commented-out prefix ahead of the real one": [
+        { "ipc.ts": channels(["a"], ["s"], ["o"]) },
+        { "channels.cts": `// export const RXDB_IPC_CHANNEL_PREFIX = 'rxdb-ipc-renderer-storage|';\n${channels(["a"], ["s"], ["o"], "other|")}` },
+      ],
       "a non-literal element locally": [{ "ipc.ts": channels(["a"], ["s"], ["o"]).replace("\t'a',", "\t'a',\n\t...MORE,") }, { "channels.cts": channels(["a"], ["s"], ["o"]) }],
       "a non-literal element in the monorepo": [{ "ipc.ts": channels(["a"], ["s"], ["o"]) }, { "channels.cts": channels(["a"], ["s"], ["o"]).replace("\t'a',", "\t'a',\n\tDYNAMIC,") }],
       "an array missing": [{ "ipc.ts": "export const INVOKE_CHANNELS = ['a'];" }, { "channels.cts": channels(["a"], ["s"], ["o"]) }],

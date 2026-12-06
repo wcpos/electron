@@ -29,6 +29,7 @@ export const MIRRORS = [
   },
 ];
 
+const COMMENTS = /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
 const sha256 = (content) => createHash("sha256").update(content).digest("hex");
 const lines = (content) => String(content).split("\n");
 
@@ -55,7 +56,9 @@ const RELATIONS = {
       if (theirs.get(header) !== block) return `block differs: ${header}`;
     }
   },
-  "channel-names-subset": (local, monorepo) => {
+  "channel-names-subset": (localSource, monorepoSource) => {
+    // Comments are not declarations: a commented-out array or prefix must not stand in for the real one.
+    const [local, monorepo] = [localSource, monorepoSource].map((source) => String(source).replace(COMMENTS, ""));
     for (const name of ["INVOKE_CHANNELS", "SEND_CHANNELS", "ON_CHANNELS"]) {
       const ours = channelArray(local, name);
       const theirs = channelArray(monorepo, name);
@@ -82,8 +85,8 @@ function patchBlocks(patch) {
 function channelArray(source, name) {
   const body = new RegExp(`export const ${name} = \\[([^\\]]*)\\]`).exec(String(source))?.[1];
   if (body === undefined) return undefined;
-  // Comments are not channels, and anything but a plain string literal makes the array unreadable.
-  const items = body.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "").split(",").map((item) => item.trim()).filter(Boolean);
+  // Anything but a plain string literal makes the array unreadable.
+  const items = body.split(",").map((item) => item.trim()).filter(Boolean);
   const names = items.map((item) => /^(['"])([^'"]+)\1$/.exec(item)?.[2]);
   return names.includes(undefined) ? undefined : names;
 }
