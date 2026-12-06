@@ -1,5 +1,5 @@
 // Patterns: `./redact.ts` is a byte copy of wcpos/monorepo packages/utils/src/logger/redact.ts,
-// checked by scripts/check-monorepo-drift.sh. Do not edit it here; copy the monorepo file over it.
+// checked by scripts/check-monorepo-drift.mjs. Do not edit it here; copy the monorepo file over it.
 // Walkers: electron's subset of the monorepo's sentry-core.ts. They deliberately differ (no
 // unscrubbable/symbol/function cases) because sentry-filters.ts drops a throwing event whole.
 import { redactPersonalData } from './redact';
