@@ -52,7 +52,10 @@ const CASES = {
   },
   "channel-names-subset": {
     mirror: { local: "ipc.ts", monorepo: "channels.cts", relation: "channel-names-subset" },
-    pass: [{ "ipc.ts": channels(["a", "b", "extra"], ["s"], ["o"]) }, { "channels.cts": channels(["b", "a"], ["s"], ["o"]) }],
+    pass: [
+      { "ipc.ts": channels(["a", "b", "extra"], ["s"], ["o"]) },
+      { "channels.cts": channels(["b", "a"], ["s"], ["o"]).replace("] as const;", "] as const satisfies readonly (keyof IpcInvokeChannels)[];") },
+    ],
     fail: {
       "an invoke channel missing": [{ "ipc.ts": channels(["a"], ["s"], ["o"]) }, { "channels.cts": channels(["a", "usb-query-model"], ["s"], ["o"]) }],
       "a send channel missing": [{ "ipc.ts": channels(["a"], [], ["o"]) }, { "channels.cts": channels(["a"], ["s"], ["o"]) }],
@@ -69,6 +72,14 @@ const CASES = {
       "a commented-out prefix ahead of the real one": [
         { "ipc.ts": channels(["a"], ["s"], ["o"]) },
         { "channels.cts": `// export const RXDB_IPC_CHANNEL_PREFIX = 'rxdb-ipc-renderer-storage|';\n${channels(["a"], ["s"], ["o"], "other|")}` },
+      ],
+      "a trailing expression in the monorepo": [
+        { "ipc.ts": channels(["a"], ["s"], ["o"]) },
+        { "channels.cts": channels(["a"], ["s"], ["o"]).replace("] as const;", "].concat('usb-query-model') as const;") },
+      ],
+      "a trailing expression locally": [
+        { "ipc.ts": channels(["a"], ["s"], ["o"]).replace("] as const;", "].filter(Boolean) as const;") },
+        { "channels.cts": channels(["a"], ["s"], ["o"]) },
       ],
       "a non-literal element locally": [{ "ipc.ts": channels(["a"], ["s"], ["o"]).replace("\t'a',", "\t'a',\n\t...MORE,") }, { "channels.cts": channels(["a"], ["s"], ["o"]) }],
       "a non-literal element in the monorepo": [{ "ipc.ts": channels(["a"], ["s"], ["o"]) }, { "channels.cts": channels(["a"], ["s"], ["o"]).replace("\t'a',", "\t'a',\n\tDYNAMIC,") }],

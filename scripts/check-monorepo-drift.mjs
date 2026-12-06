@@ -83,7 +83,9 @@ function patchBlocks(patch) {
 }
 
 function channelArray(source, name) {
-  const body = new RegExp(`export const ${name} = \\[([^\\]]*)\\]`).exec(String(source))?.[1];
+  // The literal must end the declaration: only `as const` / `satisfies <type>` may follow the `]`.
+  const declaration = new RegExp(`export const ${name} = \\[([^\\]]*)\\](?:\\s+as const)?(?:\\s+satisfies [^;\\n]+)?\\s*;`);
+  const body = declaration.exec(String(source))?.[1];
   if (body === undefined) return undefined;
   // Anything but a plain string literal makes the array unreadable.
   const items = body.split(",").map((item) => item.trim()).filter(Boolean);
