@@ -81,7 +81,11 @@ function patchBlocks(patch) {
 
 function channelArray(source, name) {
   const body = new RegExp(`export const ${name} = \\[([^\\]]*)\\]`).exec(String(source))?.[1];
-  return body === undefined ? undefined : [...body.matchAll(/['"]([^'"]+)['"]/g)].map((match) => match[1]);
+  if (body === undefined) return undefined;
+  // Comments are not channels, and anything but a plain string literal makes the array unreadable.
+  const items = body.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "").split(",").map((item) => item.trim()).filter(Boolean);
+  const names = items.map((item) => /^(['"])([^'"]+)\1$/.exec(item)?.[2]);
+  return names.includes(undefined) ? undefined : names;
 }
 
 // `path#a.b` reads the file and walks the JSON path; a plain path is the file content.

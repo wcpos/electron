@@ -58,6 +58,12 @@ const CASES = {
       "a send channel missing": [{ "ipc.ts": channels(["a"], [], ["o"]) }, { "channels.cts": channels(["a"], ["s"], ["o"]) }],
       "an on channel missing": [{ "ipc.ts": channels(["a"], ["s"], ["o"]) }, { "channels.cts": channels(["a"], ["s"], ["o", "p"]) }],
       "the rxdb prefix differs": [{ "ipc.ts": channels(["a"], ["s"], ["o"], "x|") }, { "channels.cts": channels(["a"], ["s"], ["o"]) }],
+      "a channel commented out locally": [
+        { "ipc.ts": channels(["a"], ["s"], ["o"]).replace("\t'a',", "\t'a',\n\t// 'usb-query-model',\n\t/* 'novu', */") },
+        { "channels.cts": channels(["a", "usb-query-model"], ["s"], ["o"]) },
+      ],
+      "a non-literal element locally": [{ "ipc.ts": channels(["a"], ["s"], ["o"]).replace("\t'a',", "\t'a',\n\t...MORE,") }, { "channels.cts": channels(["a"], ["s"], ["o"]) }],
+      "a non-literal element in the monorepo": [{ "ipc.ts": channels(["a"], ["s"], ["o"]) }, { "channels.cts": channels(["a"], ["s"], ["o"]).replace("\t'a',", "\t'a',\n\tDYNAMIC,") }],
       "an array missing": [{ "ipc.ts": "export const INVOKE_CHANNELS = ['a'];" }, { "channels.cts": channels(["a"], ["s"], ["o"]) }],
     },
   },
