@@ -756,7 +756,7 @@
 	},
 	"gsw": {
 		"name": "Swiss German",
-		"native": "Schwyzerdütsch",
+		"nativeName": "Schwyzerdütsch",
 		"code": "gsw",
 		"locale": "gsw"
 	},

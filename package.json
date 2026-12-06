@@ -99,7 +99,8 @@
 		"test:rxdb-storage": "ts-node src/main/rxdb-storage.test.ts",
 		"test:purge-legacy-databases": "ts-node src/main/purge-legacy-databases.test.ts",
 		"test:sqlite-query-translation": "node --test scripts/rxdb-premium-sqlite-query-translation.test.mjs",
-		"test:open-write-count": "node --test scripts/rxdb-premium-open-write-count.test.mjs"
+		"test:open-write-count": "node --test scripts/rxdb-premium-open-write-count.test.mjs",
+		"test:monorepo-drift": "node --test scripts/check-monorepo-drift.test.mjs"
 	},
 	"dependencies": {
 		"@novu/js": "3.19.2",

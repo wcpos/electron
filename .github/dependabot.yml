@@ -16,7 +16,7 @@ updates:
       interval: "weekly"
     ignore:
       # rxdb + rxdb-premium MUST stay on the exact version pinned by the monorepo
-      # ref in .monorepo-ref; scripts/check-monorepo-drift.sh enforces the match.
+      # ref in .monorepo-ref; scripts/check-monorepo-drift.mjs enforces the match.
       # The Electron main process and the renderer share an RxDB
       # storage bridge that rejects ANY version difference (RxError RM1), so a
       # Dependabot bump here (e.g. #242/#246 -> 17.3) breaks `electron dev` entirely.
