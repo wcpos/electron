@@ -2,7 +2,26 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { MIRRORS } from "./check-monorepo-drift.mjs";
-import { exactMirrors, nextDesktopVersion, setVersion } from "./desktop-follow.mjs";
+import { assertTagAdvancesPin, exactMirrors, nextDesktopVersion, setVersion, shouldStartPublish } from "./desktop-follow.mjs";
+
+test("an older app tag cannot move the pin backwards", () => {
+  for (const [pin, tag] of [["v2.0.5", "v2.0.4"], ["v2.0.10", "v2.0.9"], ["v2.1.0", "v2.0.9"], ["v3.0.0", "v2.9.9"]]) {
+    assert.throws(() => assertTagAdvancesPin(pin, tag), {
+      message: `app tag ${tag} is older than .monorepo-ref ${pin}; refusing to move desktop backwards`,
+    });
+  }
+});
+
+test("an equal or newer app tag is accepted", () => {
+  for (const [pin, tag] of [["v2.0.5", "v2.0.6"], ["v2.0.9", "v2.0.10"], ["v2.0.9", "v2.1.0"], ["v2.0.5", "v2.0.5"]]) {
+    assert.equal(assertTagAdvancesPin(pin, tag), undefined);
+  }
+});
+
+test("the pin and app tag must both be vX.Y.Z tags", () => {
+  assert.throws(() => assertTagAdvancesPin("3c82de5e", "v2.0.6"), { message: ".monorepo-ref 3c82de5e is not a vX.Y.Z tag" });
+  assert.throws(() => assertTagAdvancesPin("v2.0.5", "2.0.6"), { message: "app tag 2.0.6 is not a vX.Y.Z tag" });
+});
 
 test("the same app lane increments the desktop patch", () => {
   assert.equal(nextDesktopVersion("2.0.7", "v2.0.5"), "2.0.8");
@@ -62,4 +81,49 @@ test("setting a version preserves later version fields and requires a version li
   const text = '{"version": "1", "nested": {"version": "1"}}';
   assert.equal(setVersion(text, "2"), '{"version": "2", "nested": {"version": "1"}}');
   assert.throws(() => setVersion("{}", "2"));
+});
+
+const mergedPr = {
+  merged: true,
+  base: { ref: "main" },
+  head: { ref: "release/2.0.8", repo: { full_name: "wcpos/electron" } },
+  labels: [{ name: "desktop-follow" }],
+  user: { login: "translations-ci[bot]" },
+};
+const translationHead = { ...mergedPr.head, ref: "chore/update-translation-version" };
+const handCutHead = { ...mergedPr.head, ref: "release/2.0.7" };
+const mini = { login: "wcpos-mini[bot]" };
+
+test("the merged desktop-follow PR starts Publish", () => {
+  assert.deepEqual(shouldStartPublish(mergedPr, "2.0.8"), { publish: true });
+});
+
+for (const [name, changes, reason, version = "2.0.8"] of [
+  ["translation PR", { head: translationHead, labels: [] }, "head.ref"],
+  ["translation PR with desktop-follow label", { head: translationHead }, "head.ref"],
+  ["sync copy", { head: { ...mergedPr.head, ref: "fix/pii-redact-monorepo-copy" }, user: mini, labels: [] }, "head.ref"],
+  ["Dependabot", { head: { ...mergedPr.head, ref: "dependabot/npm_and_yarn/x" }, user: { login: "dependabot[bot]" } }, "head.ref"],
+  ["hand-cut release", { head: handCutHead, user: mini, labels: [] }, "desktop-follow label", "2.0.7"],
+  ["hand-cut release with desktop-follow label", { head: handCutHead, user: mini }, "user.login", "2.0.7"],
+  ["fork", { head: { ...mergedPr.head, repo: { full_name: "someone/electron" } } }, "head.repo.full_name"],
+  ["closed without merging", { merged: false }, "merged"],
+  ["stable base", { base: { ref: "1.11.x" } }, "base.ref"],
+  ["package version mismatch", {}, "packageVersion", "2.0.7"],
+]) {
+  test(`${name} does not start Publish`, () => {
+    assert.deepEqual(shouldStartPublish({ ...mergedPr, ...changes }, version), { publish: false, reason });
+  });
+}
+
+test("the closed-PR workflow checks out only the merge and dispatches without publishing", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/desktop-follow-publish.yml", import.meta.url), "utf8");
+  assert.match(workflow, /^\s*pull_request:\s*$/m);
+  assert.match(workflow, /^\s*types: \[closed\]\s*$/m);
+  assert.deepEqual(workflow.split("\n").map((line) => line.trim()).filter((line) => line.startsWith("ref:")), [
+    "ref: ${{ github.event.pull_request.merge_commit_sha }}",
+  ]);
+  assert.match(workflow, /gh workflow run tag-and-release\.yml/);
+  for (const forbidden of ["pull_request_target", "workflow_run", "secrets.", "head.sha", "head.ref", "release edit", "draft=false", "--latest", "releases/", "git tag", "git push"]) {
+    assert.equal(workflow.includes(forbidden), false, `unexpected ${forbidden}`);
+  }
 });
