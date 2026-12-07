@@ -1,0 +1,42 @@
+name: Desktop follow Publish
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions: { contents: read, actions: write }
+
+jobs:
+  dispatch:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+
+      - id: decision
+        shell: bash
+        run: node scripts/desktop-follow.mjs --should-publish | tee -a "$GITHUB_OUTPUT"
+
+      - name: Check main still points to the release merge
+        if: steps.decision.outputs.publish == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          main=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [[ "$main" != "$MERGE_SHA" ]]; then
+            echo "::error::main moved past the release merge ($main != $MERGE_SHA); dispatch Publish by hand"
+            exit 1
+          fi
+
+      - name: Dispatch Publish
+        if: steps.decision.outputs.publish == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run tag-and-release.yml -R "$GITHUB_REPOSITORY" --ref main -f platform=all
+          echo "::notice::Publish dispatched for release/$(jq -r .version package.json); the draft is published by hand"

@@ -26,8 +26,27 @@ export function setVersion(packageJsonText, version) {
   return packageJsonText.replace(field, (_, prefix) => `${prefix}${version}"`);
 }
 
+export function shouldStartPublish(pr, packageVersion) {
+  if (pr?.merged !== true) return { publish: false, reason: "merged" };
+  if (pr.base?.ref !== "main") return { publish: false, reason: "base.ref" };
+  if (pr.head?.repo?.full_name !== "wcpos/electron") return { publish: false, reason: "head.repo.full_name" };
+  const release = typeof pr.head.ref === "string" && /^release\/(\d+\.\d+\.\d+)$/.exec(pr.head.ref);
+  if (!release) return { publish: false, reason: "head.ref" };
+  if (!Array.isArray(pr.labels) || !pr.labels.some((label) => label?.name === "desktop-follow")) return { publish: false, reason: "desktop-follow label" };
+  if (pr.user?.login !== "translations-ci[bot]") return { publish: false, reason: "user.login" };
+  if (release[1] !== packageVersion) return { publish: false, reason: "packageVersion" };
+  return { publish: true };
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const tag = process.argv[2];
+  if (tag === "--should-publish") {
+    const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+    const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+    const decision = shouldStartPublish(event?.pull_request, pkg?.version);
+    console.log(decision.publish ? "publish=yes" : `publish=no reason=${decision.reason}`);
+    process.exit(0);
+  }
   if (readFileSync(".monorepo-ref", "utf8").trim() === tag) {
     console.log(`desktop-follow: .monorepo-ref already ${tag}; nothing to do`);
     process.exit(0);
