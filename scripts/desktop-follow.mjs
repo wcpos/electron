@@ -4,6 +4,16 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MIRRORS } from "./check-monorepo-drift.mjs";
 
+export function assertTagAdvancesPin(pin, tag) {
+  const pattern = /^v(\d+)\.(\d+)\.(\d+)$/;
+  const pinned = pattern.exec(pin);
+  const app = pattern.exec(tag);
+  if (!pinned) throw new Error(`.monorepo-ref ${pin} is not a vX.Y.Z tag`);
+  if (!app) throw new Error(`app tag ${tag} is not a vX.Y.Z tag`);
+  const change = app.slice(1).map((part, index) => BigInt(part) - BigInt(pinned[index + 1])).find(Boolean) ?? 0n;
+  if (change < 0n) throw new Error(`app tag ${tag} is older than .monorepo-ref ${pin}; refusing to move desktop backwards`);
+}
+
 export function nextDesktopVersion(current, appTag) {
   const desktop = /^(\d+)\.(\d+)\.(\d+)$/.exec(current);
   const app = /^v(\d+)\.(\d+)\.(\d+)$/.exec(appTag);
@@ -47,10 +57,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log(decision.publish ? "publish=yes" : `publish=no reason=${decision.reason}`);
     process.exit(0);
   }
-  if (readFileSync(".monorepo-ref", "utf8").trim() === tag) {
+  const pin = readFileSync(".monorepo-ref", "utf8").trim();
+  if (pin === tag) {
     console.log(`desktop-follow: .monorepo-ref already ${tag}; nothing to do`);
     process.exit(0);
   }
+  assertTagAdvancesPin(pin, tag);
   const packageText = readFileSync("package.json", "utf8");
   const version = nextDesktopVersion(JSON.parse(packageText).version, tag);
   writeFileSync(".monorepo-ref", `${tag}\n`);

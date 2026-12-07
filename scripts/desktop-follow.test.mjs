@@ -2,7 +2,26 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { MIRRORS } from "./check-monorepo-drift.mjs";
-import { exactMirrors, nextDesktopVersion, setVersion, shouldStartPublish } from "./desktop-follow.mjs";
+import { assertTagAdvancesPin, exactMirrors, nextDesktopVersion, setVersion, shouldStartPublish } from "./desktop-follow.mjs";
+
+test("an older app tag cannot move the pin backwards", () => {
+  for (const [pin, tag] of [["v2.0.5", "v2.0.4"], ["v2.0.10", "v2.0.9"], ["v2.1.0", "v2.0.9"], ["v3.0.0", "v2.9.9"]]) {
+    assert.throws(() => assertTagAdvancesPin(pin, tag), {
+      message: `app tag ${tag} is older than .monorepo-ref ${pin}; refusing to move desktop backwards`,
+    });
+  }
+});
+
+test("an equal or newer app tag is accepted", () => {
+  for (const [pin, tag] of [["v2.0.5", "v2.0.6"], ["v2.0.9", "v2.0.10"], ["v2.0.9", "v2.1.0"], ["v2.0.5", "v2.0.5"]]) {
+    assert.equal(assertTagAdvancesPin(pin, tag), undefined);
+  }
+});
+
+test("the pin and app tag must both be vX.Y.Z tags", () => {
+  assert.throws(() => assertTagAdvancesPin("3c82de5e", "v2.0.6"), { message: ".monorepo-ref 3c82de5e is not a vX.Y.Z tag" });
+  assert.throws(() => assertTagAdvancesPin("v2.0.5", "2.0.6"), { message: "app tag 2.0.6 is not a vX.Y.Z tag" });
+});
 
 test("the same app lane increments the desktop patch", () => {
   assert.equal(nextDesktopVersion("2.0.7", "v2.0.5"), "2.0.8");
