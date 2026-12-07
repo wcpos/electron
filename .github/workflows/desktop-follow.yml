@@ -1,0 +1,103 @@
+name: Desktop follow
+
+on:
+  repository_dispatch:
+    types: [monorepo-app-released]
+  workflow_dispatch:
+    inputs:
+      tag: { required: true, type: string }
+      sha: { required: false, type: string }
+
+permissions: { contents: read }
+concurrency: { group: desktop-follow, cancel-in-progress: false }
+
+jobs:
+  follow:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.client_payload.tag || inputs.tag }}
+      SHA: ${{ github.event.client_payload.sha || inputs.sha }}
+    steps:
+      - name: Validate tag and optional SHA
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ -z "$SHA" || "$SHA" =~ ^[0-9a-f]{40}$ ]]
+
+      - name: Verify published app release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          published=$(gh release view "$TAG" -R wcpos/monorepo --json isDraft,isPrerelease,body \
+            --jq '(.isDraft == false) and (.isPrerelease == false) and (.body | length > 0)')
+          [[ "$published" == true ]]
+          if [[ -n "$SHA" ]]; then
+            actual=$(gh api "repos/wcpos/monorepo/commits/$TAG" --jq .sha)
+            if [[ "$actual" != "$SHA" ]]; then
+              echo "::error::$TAG resolves to $actual; expected $SHA"
+              exit 1
+            fi
+          fi
+
+      - name: Generate app token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.TRANSLATION_APP_ID }}
+          private-key: ${{ secrets.TRANSLATION_APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+
+      - name: Prepare desktop release
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          output=$(node scripts/desktop-follow.mjs "$TAG")
+          printf '%s\n' "$output" > "$RUNNER_TEMP/desktop-follow.log"
+          if [[ "$output" == *'; nothing to do' ]]; then
+            echo "::notice::$output"
+          else
+            echo "$output"
+            tail -n 1 "$RUNNER_TEMP/desktop-follow.log" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check release branch
+        id: branch
+        if: steps.prepare.outputs.version != ''
+        env:
+          VERSION: ${{ steps.prepare.outputs.version }}
+        run: |
+          if git ls-remote --exit-code --heads origin "release/$VERSION"; then
+            echo "::notice::release/$VERSION already exists; nothing to do"
+          else
+            [[ $? == 2 ]]
+            echo "create=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push branch and open release PR
+        if: steps.branch.outputs.create == 'true'
+        env:
+          VERSION: ${{ steps.prepare.outputs.version }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git checkout -b "release/$VERSION"
+          git add -u
+          git commit -m "release: $VERSION" -m "Desktop build of WCPOS app $TAG. Opened by desktop-follow.yml."
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:release/$VERSION"
+          {
+            echo "Desktop build of WCPOS app [$TAG](https://github.com/wcpos/monorepo/releases/tag/$TAG)."
+            echo
+            grep '^copied ' "$RUNNER_TEMP/desktop-follow.log" || echo 'no mirror changed'
+            echo
+            echo 'Merging starts no run: Publish is dispatch-only (electron#621). After merge: `gh workflow run tag-and-release.yml -R wcpos/electron --ref main -f platform=all`, then publish the draft as latest by hand.'
+          } > "$RUNNER_TEMP/desktop-follow-body.md"
+          gh pr create --base main --head "release/$VERSION" --title "release: $VERSION (desktop build of app $TAG)" \
+            --label release --label desktop-follow --label door:one-way --label blast:shared --label needs-paul \
+            --body-file "$RUNNER_TEMP/desktop-follow-body.md"
