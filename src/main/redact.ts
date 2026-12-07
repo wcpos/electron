@@ -77,26 +77,55 @@ const PHONE =
 	/(^|[^\w+.-])(\+?\(?\d{1,15}(?:[ .()\u00a0\u202f-]{1,3}\d{1,15}){0,14})(?![\w-]|[.:]\d)/g;
 const PHONE_FIELD =
 	/(^|[^a-z_])([a-z_]{0,32}(?:phone|tel|mobile)[a-z_]{0,32}["']?\s{0,3}[:=]\s{0,3}["']?)([^\s"'&,;}]{1,64})/gi;
-const PHONE_DATE_PREFIX = /^\d{4}[-.]\d{1,2}[-.]\d{1,2}(?!\d)[ .()\-\u00a0\u202f]{0,3}/;
+// A date-shaped lead (`dddd-dd-dd`) is split from the run so a phone beside a date is still caught.
+const DATE_SHAPED_PREFIX = /^\d{4}[-.]\d{1,2}[-.]\d{1,2}(?!\d)[ .()\-\u00a0\u202f]{0,3}/;
+// Only a real calendar date (year 19xx/20xx, month 1-12, day 1-31) is spared;
+// `0201-23-45-678` is a phone, not a date.
+const REAL_DATE = /^(?:19|20)\d{2}[-.](?:0?[1-9]|1[0-2])[-.](?:0?[1-9]|[12]\d|3[01])(?!\d)/;
 const IPV4 =
 	/^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?!\.?\d)/;
 
-// Phones beside dates or other phones used to escape when the whole run was rejected.
-function maskPhoneRun(phone: string): string {
-	const datePrefix = phone.match(PHONE_DATE_PREFIX)?.[0];
-	if (datePrefix) {
-		const rest = phone.slice(datePrefix.length);
-		return rest ? datePrefix + maskPhoneRun(rest) : phone;
-	}
-	if (IPV4.test(phone)) return phone;
+function isPhoneRun(phone: string): boolean {
 	const digits = phone.replace(/\D/g, '').length;
 	const groups = phone.split(/\D+/).filter(Boolean);
-	return (digits >= 7 &&
-		digits <= 15 &&
-		(phone.startsWith('+') || groups.length >= (/[ ()\u00a0\u202f-]/.test(phone) ? 2 : 3))) ||
+	return (
+		(digits >= 7 &&
+			digits <= 15 &&
+			(phone.startsWith('+') || groups.length >= (/[ ()\u00a0\u202f-]/.test(phone) ? 2 : 3))) ||
 		(digits > 15 && /[ \u00a0\u202f]/.test(phone) && groups.every((group) => group.length <= 4))
-		? '[PHONE]'
-		: phone;
+	);
+}
+
+// A real date or an IPv4 address at the head of a run is diagnostic text, never a phone.
+// Returned with the separators after it, so the caller can judge what follows on its own.
+function keptLead(run: string): string | undefined {
+	const shaped = run.match(DATE_SHAPED_PREFIX)?.[0];
+	if (shaped && REAL_DATE.test(shaped)) return shaped;
+	const address = run.match(IPV4)?.[0];
+	if (!address) return undefined;
+	return address + (run.slice(address.length).match(/^[ .()\-\u00a0\u202f]{0,3}/)?.[0] ?? '');
+}
+
+// One rule for a run of digits and separators, applied head to tail:
+// 1. a kept lead (real date, address) stays and the rest is judged again;
+// 2. a date-shaped lead that is not a date is judged alone when a kept lead follows it;
+// 3. otherwise the whole run is a phone or it is not;
+// 4. and when it is not, a date-shaped lead still stays while the rest is judged again.
+function maskPhoneRun(phone: string): string {
+	const kept = keptLead(phone);
+	if (kept) {
+		const rest = phone.slice(kept.length);
+		return rest ? kept + maskPhoneRun(rest) : phone;
+	}
+	const shaped = phone.match(DATE_SHAPED_PREFIX)?.[0];
+	if (!shaped) return isPhoneRun(phone) ? '[PHONE]' : phone;
+	const rest = phone.slice(shaped.length);
+	if (keptLead(rest)) {
+		const lead = shaped.replace(/\D+$/, '');
+		return (isPhoneRun(lead) ? '[PHONE]' : lead) + shaped.slice(lead.length) + maskPhoneRun(rest);
+	}
+	if (isPhoneRun(phone)) return '[PHONE]';
+	return rest ? shaped + maskPhoneRun(rest) : phone;
 }
 
 export function redactPersonalData(value: string): string {
