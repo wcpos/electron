@@ -1,14 +1,13 @@
 import {
 	type BrowserWindow,
 	type Event,
-	ipcMain,
-	type IpcMainEvent,
 	webContents,
 	type WebContents,
 	type WebFrameMain,
 } from 'electron';
 
 import { isAppUrl } from './app-origin';
+import { createChooser, isTrustedMainFrame } from './device-chooser';
 import { logger } from './log';
 
 /**
@@ -21,8 +20,8 @@ import { logger } from './log';
  * `select-serial-port` / `select-hid-device` chooser events — otherwise
  * `navigator.serial.requestPort()` / `navigator.hid.requestDevice()` reject and
  * the renderer sees no devices. Each chooser surfaces its candidates to the
- * renderer picker and a single persistent reply listener holds one pending
- * callback (invoked exactly once).
+ * renderer picker; the pending-callback state machine (one callback, invoked
+ * exactly once, answered only by the opener frame) lives in `device-chooser.ts`.
  *
  * These are Session events (not webContents, as Bluetooth is), and a Session is
  * shared across windows, so both choosers are filtered to THIS window — serial by
@@ -56,10 +55,7 @@ interface HidDeviceDetails {
 export function registerScannerDeviceSelection(window: BrowserWindow): void {
 	const { session } = window.webContents;
 	const isThisWindow = (webContents: WebContents | undefined) => webContents === window.webContents;
-	const isTrustedFrame = (frame: unknown) => {
-		const mainFrame = window.webContents.mainFrame;
-		return !!mainFrame && frame === mainFrame && isAppUrl(mainFrame.url);
-	};
+	const isTrustedFrame = (frame: unknown) => isTrustedMainFrame(window, frame);
 
 	session.setDevicePermissionHandler(
 		(details) =>
@@ -84,21 +80,18 @@ export function registerScannerDeviceSelection(window: BrowserWindow): void {
 	});
 
 	// --- Serial ---------------------------------------------------------------
-	let pendingSerial: ((portId: string) => void) | null = null;
-	// The frame that opened the chooser. A reply must come from that same frame, not
-	// merely from a currently-trusted one: after a reload the replacement document is
-	// also trusted, and without this it could complete the previous document's request.
-	let pendingSerialFrame: unknown = null;
+	const serial = createChooser<SerialPortLike>({
+		window,
+		listChannel: 'serial-ports',
+		replyChannel: 'serial-port-selected',
+		toListItem: (port) => ({
+			id: port.portId,
+			name: port.portName || port.displayName || port.portId,
+		}),
+		answer: (callback, portId) => callback(portId), // serial: '' cancels the request
+		label: 'serial',
+	});
 	let serialPorts: SerialPortLike[] = [];
-	const sendSerialPorts = () => {
-		window.webContents.send(
-			'serial-ports',
-			serialPorts.map((port) => ({
-				id: port.portId,
-				name: port.portName || port.displayName || port.portId,
-			}))
-		);
-	};
 
 	const onSelectSerialPort = (
 		event: Event,
@@ -122,57 +115,38 @@ export function registerScannerDeviceSelection(window: BrowserWindow): void {
 		}
 		event.preventDefault();
 		logger.debug(`[device-select] select-serial-port fired with ${portList.length} port(s)`);
-		pendingSerialFrame = window.webContents.mainFrame;
-		pendingSerial = callback;
 		serialPorts = [...portList];
-		sendSerialPorts();
+		serial.open(callback, serialPorts);
 	};
 	const onSerialAdded = (_event: Event, port: SerialPortLike) => {
-		if (!pendingSerial || serialPorts.some((p) => p.portId === port.portId)) return;
+		if (!serial.isOpen() || serialPorts.some((p) => p.portId === port.portId)) return;
 		serialPorts.push(port);
-		sendSerialPorts();
+		serial.update(serialPorts);
 	};
 	const onSerialRemoved = (_event: Event, port: SerialPortLike) => {
-		if (!pendingSerial) return;
+		if (!serial.isOpen()) return;
 		serialPorts = serialPorts.filter((p) => p.portId !== port.portId);
-		sendSerialPorts();
+		serial.update(serialPorts);
 	};
 	session.on('select-serial-port', onSelectSerialPort);
 	session.on('serial-port-added', onSerialAdded);
 	session.on('serial-port-removed', onSerialRemoved);
 
-	const onSerialSelected = (event: IpcMainEvent, portId: string) => {
-		if (!isThisWindow(event.sender) || !isTrustedFrame(event.senderFrame)) return;
-		if (pendingSerialFrame !== null && event.senderFrame !== pendingSerialFrame) {
-			logger.info('[device-select] serial selection from a different frame — ignored');
-			return;
-		}
-		if (!pendingSerial) {
-			logger.info('[device-select] serial selection received with no pending chooser — ignored');
-			return;
-		}
-		logger.info(`[device-select] serial port selected: ${portId || '(cancelled)'}`);
-		const callback = pendingSerial;
-		pendingSerial = null;
-		pendingSerialFrame = null;
-		serialPorts = [];
-		callback(portId); // serial: '' cancels the request
-	};
-	ipcMain.on('serial-port-selected', onSerialSelected);
-
 	// --- HID ------------------------------------------------------------------
-	let pendingHid: ((deviceId?: string) => void) | null = null;
-	let pendingHidFrame: unknown = null;
+	const hid = createChooser<HidDeviceLike>({
+		window,
+		listChannel: 'hid-devices',
+		replyChannel: 'hid-device-selected',
+		toListItem: (device) => ({
+			id: device.deviceId,
+			name: device.name || device.productName || device.deviceId,
+		}),
+		// HID: call with no argument to cancel (an empty string is not a valid id).
+		answer: (callback, deviceId) => (deviceId ? callback(deviceId) : callback()),
+		label: 'hid',
+	});
 	let hidDevices: HidDeviceLike[] = [];
-	const sendHidDevices = () => {
-		window.webContents.send(
-			'hid-devices',
-			hidDevices.map((device) => ({
-				id: device.deviceId,
-				name: device.name || device.productName || device.deviceId,
-			}))
-		);
-	};
+
 	const onSelectHidDevice = (
 		event: Event,
 		details: HidSelectDetails,
@@ -193,70 +167,23 @@ export function registerScannerDeviceSelection(window: BrowserWindow): void {
 		logger.debug(
 			`[device-select] select-hid-device fired with ${details.deviceList.length} device(s)`
 		);
-		pendingHidFrame = details.frame;
-		pendingHid = callback;
 		hidDevices = [...details.deviceList];
-		sendHidDevices();
+		hid.open(callback, hidDevices);
 	};
 	const onHidAdded = (_event: Event, details: HidDeviceDetails) => {
-		if (!pendingHid || !details.device) return;
+		if (!hid.isOpen() || !details.device) return;
 		if (hidDevices.some((d) => d.deviceId === details.device.deviceId)) return;
 		hidDevices.push(details.device);
-		sendHidDevices();
+		hid.update(hidDevices);
 	};
 	const onHidRemoved = (_event: Event, details: HidDeviceDetails) => {
-		if (!pendingHid || !details.device) return;
+		if (!hid.isOpen() || !details.device) return;
 		hidDevices = hidDevices.filter((d) => d.deviceId !== details.device.deviceId);
-		sendHidDevices();
+		hid.update(hidDevices);
 	};
 	session.on('select-hid-device', onSelectHidDevice);
 	session.on('hid-device-added', onHidAdded);
 	session.on('hid-device-removed', onHidRemoved);
-
-	const onHidSelected = (event: IpcMainEvent, deviceId: string) => {
-		if (!isThisWindow(event.sender) || !isTrustedFrame(event.senderFrame)) return;
-		if (pendingHidFrame !== null && event.senderFrame !== pendingHidFrame) {
-			logger.info('[device-select] hid selection from a different frame — ignored');
-			return;
-		}
-		if (!pendingHid) {
-			logger.info('[device-select] hid selection received with no pending chooser — ignored');
-			return;
-		}
-		logger.info(`[device-select] hid device selected: ${deviceId || '(cancelled)'}`);
-		const callback = pendingHid;
-		pendingHid = null;
-		pendingHidFrame = null;
-		hidDevices = [];
-		// HID: call with no argument to cancel (an empty string is not a valid id).
-		if (deviceId) {
-			callback(deviceId);
-		} else {
-			callback();
-		}
-	};
-	ipcMain.on('hid-device-selected', onHidSelected);
-
-	// A new main-frame document cannot answer the previous document's chooser (the
-	// opener-frame check above refuses it), so cancel any open chooser rather than
-	// strand its callback. In-page route changes and subframe navigations (the
-	// checkout iframe) leave it open. Not removed on 'closed': the webContents must
-	// not be touched there, and this listener goes with it.
-	window.webContents.on('did-start-navigation', (details) => {
-		if (!details.isMainFrame || details.isSameDocument) return;
-		if (!pendingSerial && !pendingHid) return;
-		const serialCallback = pendingSerial;
-		const hidCallback = pendingHid;
-		pendingSerial = null;
-		pendingSerialFrame = null;
-		serialPorts = [];
-		pendingHid = null;
-		pendingHidFrame = null;
-		hidDevices = [];
-		logger.info('[device-select] chooser cancelled by navigation');
-		serialCallback?.('');
-		hidCallback?.();
-	});
 
 	window.on('closed', () => {
 		session.removeListener('select-serial-port', onSelectSerialPort);
@@ -265,10 +192,5 @@ export function registerScannerDeviceSelection(window: BrowserWindow): void {
 		session.removeListener('select-hid-device', onSelectHidDevice);
 		session.removeListener('hid-device-added', onHidAdded);
 		session.removeListener('hid-device-removed', onHidRemoved);
-		ipcMain.removeListener('serial-port-selected', onSerialSelected);
-		ipcMain.removeListener('hid-device-selected', onHidSelected);
-		pendingSerial = null;
-		pendingHid = null;
-		pendingHidFrame = null;
 	});
 }

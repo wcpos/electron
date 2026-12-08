@@ -78,6 +78,7 @@
 		"test:package-runtime-externals": "ts-node --transpile-only test/package-runtime-externals.test.ts",
 		"test:bluetooth-select": "ts-node src/main/bluetooth-select.test.ts",
 		"test:device-select": "ts-node src/main/device-select.test.ts",
+		"test:device-chooser": "ts-node src/main/device-chooser.test.ts",
 		"test:serial-printer": "ts-node src/main/serial-printer.test.ts",
 		"test:raw-print": "ts-node src/main/raw-print.test.ts",
 		"test:print-raw-tcp": "ts-node src/main/print-raw-tcp.test.ts",

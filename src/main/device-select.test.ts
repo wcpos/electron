@@ -193,14 +193,8 @@ try {
 	// Unplugging removes it.
 	session.emit('serial-port-removed', noopEvent, { portId: 's1' });
 	assert.deepEqual(webContents.lastPayload('serial-ports'), [{ id: 's2', name: 'Scanner COM4' }]);
-	// Selection invokes the callback once; after that hot-plug is inert.
-	// A reply from an untrusted/sub frame cannot complete the chooser.
-	fakeIpcMain.emit(
-		'serial-port-selected',
-		{ sender: webContents, senderFrame: { url: 'https://evil.example' } },
-		's1'
-	);
-	assert.deepEqual(serialCalls, []);
+	// Selection invokes the callback (the reply rules are in device-chooser.test.ts);
+	// after that hot-plug is inert.
 	fakeIpcMain.emit(
 		'serial-port-selected',
 		{ sender: webContents, senderFrame: webContents.mainFrame },
@@ -240,42 +234,6 @@ try {
 		serialCalls.push('other')
 	);
 	assert.equal(webContents.sent.length, before, 'foreign serial request not surfaced');
-
-	// A reply from a DIFFERENT (but still trusted) frame cannot complete a chooser the
-	// previous document opened — the reload case greptile flagged on #318.
-	{
-		const staleCalls: string[] = [];
-		session.emit(
-			'select-serial-port',
-			noopEvent,
-			[{ portId: 'p1', portName: 'Scanner' }],
-			webContents,
-			(portId: string) => staleCalls.push(portId)
-		);
-		const opener = webContents.mainFrame;
-		// The renderer reloads: Electron replaces the main frame with a new object.
-		webContents.mainFrame = { id: 'replacement-frame', url: 'wcpos://-/index.html' };
-		fakeIpcMain.emit(
-			'serial-port-selected',
-			{ sender: webContents, senderFrame: webContents.mainFrame },
-			'p1'
-		);
-		assert.deepEqual(staleCalls, [], 'a replacement document must not complete the old chooser');
-		// Nor can the frame that opened it: that document is gone, so isTrustedFrame
-		// already rejects it.
-		fakeIpcMain.emit('serial-port-selected', { sender: webContents, senderFrame: opener }, 'p1');
-		assert.deepEqual(staleCalls, [], 'the replaced document cannot complete it either');
-		// The main-frame navigation cancels the chooser with '' instead of stranding it.
-		webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
-		assert.deepEqual(staleCalls, [''], 'navigation cancels the open chooser');
-		fakeIpcMain.emit(
-			'serial-port-selected',
-			{ sender: webContents, senderFrame: webContents.mainFrame },
-			'p1'
-		);
-		assert.deepEqual(staleCalls, [''], 'a reply after the cancel does nothing');
-		webContents.mainFrame = opener;
-	}
 
 	// --- HID: frame filter, live refresh, and no-arg cancel. -------------------
 	// A request from another window's frame is not ours: not prevented, not answered.
@@ -362,51 +320,9 @@ try {
 	);
 	assert.deepEqual(hidCalls[1], ['h3']);
 
-	// --- Navigation: a new main-frame document cancels any open chooser. --------
-	{
-		const navSerial: string[] = [];
-		const navHid: unknown[][] = [];
-		const openBoth = () => {
-			session.emit('select-serial-port', noopEvent, [{ portId: 'n1' }], webContents, (id: string) =>
-				navSerial.push(id)
-			);
-			session.emit(
-				'select-hid-device',
-				noopEvent,
-				{ deviceList: [{ deviceId: 'nh1' }], frame: webContents.mainFrame },
-				(...args: unknown[]) => navHid.push(args)
-			);
-		};
-		const replyBoth = () => {
-			const reply = { sender: webContents, senderFrame: webContents.mainFrame };
-			fakeIpcMain.emit('serial-port-selected', reply, 'n1');
-			fakeIpcMain.emit('hid-device-selected', reply, 'nh1');
-		};
-
-		// An in-page route change and a subframe navigation leave both choosers open.
-		openBoth();
-		webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true });
-		webContents.emit('did-start-navigation', { isMainFrame: false, isSameDocument: false });
-		assert.deepEqual(navSerial, [], 'same-document/subframe navigation keeps serial open');
-		assert.deepEqual(navHid, [], 'same-document/subframe navigation keeps HID open');
-		replyBoth();
-		assert.deepEqual(navSerial, ['n1'], 'serial chooser still completes after them');
-		assert.deepEqual(navHid, [['nh1']], 'HID chooser still completes after them');
-
-		// A main-frame navigation to a new document cancels both.
-		openBoth();
-		webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
-		assert.deepEqual(navSerial, ['n1', ''], "navigation cancels serial with ''");
-		assert.deepEqual(navHid, [['nh1'], []], 'navigation cancels HID with no argument');
-		replyBoth();
-		assert.deepEqual(navSerial, ['n1', ''], 'a later serial reply does nothing');
-		assert.deepEqual(navHid, [['nh1'], []], 'a later HID reply does nothing');
-	}
-
-	// --- Window close removes every listener.
+	// --- Window close removes every session listener (the reply listeners are
+	// pinned in device-chooser.test.ts).
 	win.emit('closed');
-	assert.equal(fakeIpcMain.listenerCount('serial-port-selected'), 0);
-	assert.equal(fakeIpcMain.listenerCount('hid-device-selected'), 0);
 	assert.equal(session.listenerCount('select-serial-port'), 0);
 	assert.equal(session.listenerCount('serial-port-added'), 0);
 	assert.equal(session.listenerCount('select-hid-device'), 0);
