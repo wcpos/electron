@@ -373,7 +373,10 @@ async function main() {
 	// main process and nothing appeared in the transport log.
 	//
 	// Sampling channels cannot catch that. The invariant is the coverage
-	// relation itself, so assert it directly against the source.
+	// relation itself. For invoke channels it is now structural: main
+	// registers them from one table typed over INVOKE_CHANNELS
+	// (src/main/ipc-handlers.ts, pinned by ipc-handlers.test.ts). Send
+	// channels are still registered ad hoc, so they are checked against the source.
 	// ------------------------------------------------------------------
 	const collectSourceFiles = (dir: string, acc: string[] = []): string[] => {
 		for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -386,29 +389,6 @@ async function main() {
 
 	const sourceFiles = collectSourceFiles(path.join(__dirname));
 	const sources = sourceFiles.map((file) => fs.readFileSync(file, 'utf8')).join('\n');
-
-	// `handleIpc('x')` is the typed wrapper in src/main/ipc.ts; `ipcMain.handle('x')`
-	// is the raw call. `protocol.handle` is a URL scheme, not IPC — hence the anchors.
-	const registeredInvokeChannels = new Set(
-		[...sources.matchAll(/(?:ipcMain\.handle|handleIpc)\(\s*'([^']+)'/g)].map((m) => m[1])
-	);
-	assert.ok(
-		registeredInvokeChannels.size > 0,
-		'expected to find ipcMain.handle registrations — the scan itself must not silently match nothing'
-	);
-	assert.ok(
-		registeredInvokeChannels.has('http-request'),
-		'main must still register the http-request transport channel'
-	);
-	for (const channel of registeredInvokeChannels) {
-		assert.ok(
-			(INVOKE_CHANNELS as readonly string[]).includes(channel),
-			`main registers invoke channel '${channel}' but the preload allowlist does not permit it — ` +
-				'the renderer will get "Channel ' +
-				channel +
-				' is not allowed" before IPC'
-		);
-	}
 
 	const registeredSendChannels = new Set(
 		[...sources.matchAll(/ipcMain\.on\(\s*'([^']+)'/g)].map((m) => m[1])

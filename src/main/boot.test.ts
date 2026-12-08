@@ -61,7 +61,6 @@ mutableModule._load = function patchedLoad(
 			registerScannerDeviceSelection: (mainWindow: unknown): void => {
 				scannerWindows.push(mainWindow);
 			},
-			initAuthHandler: mark('auth-handler'),
 			initProtocolHandling: mark('protocol-handling'),
 			registerMenu: mark('menu'),
 			createUpdater: (mainWindow: unknown) => {
@@ -99,7 +98,6 @@ mutableModule._load = function patchedLoad(
 			'storage-bridge',
 			'create-window',
 			'bluetooth-selection',
-			'auth-handler',
 			'protocol-handling',
 			'menu',
 			'updater-init',
@@ -113,7 +111,6 @@ mutableModule._load = function patchedLoad(
 		assert.ok(indexOf('translations') < indexOf('storage-bridge'));
 		assert.ok(indexOf('storage-bridge') < indexOf('create-window'));
 		assert.ok(indexOf('create-window') < indexOf('bluetooth-selection'));
-		assert.ok(indexOf('create-window') < indexOf('auth-handler'));
 		assert.ok(indexOf('create-window') < indexOf('protocol-handling'));
 		assert.ok(indexOf('create-window') < indexOf('menu'));
 		assert.ok(indexOf('menu') < indexOf('updater-init'));
@@ -131,7 +128,7 @@ mutableModule._load = function patchedLoad(
 		);
 
 		// Without a main window, boot still registers the window-independent phases
-		// (auth handler, protocol, menu) so a window re-created on macOS `activate`
+		// (protocol, menu) so a window re-created on macOS `activate`
 		// is fully usable — then rejects, because the updater needs a window.
 		const windowlessCalls: string[] = [];
 		const windowlessUpdaterWindows: unknown[] = [];
@@ -147,7 +144,6 @@ mutableModule._load = function patchedLoad(
 				return null as never;
 			},
 			getMainWindow: () => null as never,
-			initAuthHandler: windowlessMark('auth-handler'),
 			initProtocolHandling: windowlessMark('protocol-handling'),
 			registerMenu: windowlessMark('menu'),
 			registerBluetoothSelection: windowlessMark('bluetooth-selection'),
@@ -160,7 +156,7 @@ mutableModule._load = function patchedLoad(
 		await assert.rejects(boot(windowlessDeps), /Main window was not created during boot/);
 		assert.deepEqual(
 			windowlessCalls,
-			['create-window', 'auth-handler', 'protocol-handling', 'menu'],
+			['create-window', 'protocol-handling', 'menu'],
 			'window-independent phases still run; window consumers and updater are skipped'
 		);
 		assert.deepEqual(windowlessUpdaterWindows, [], 'no updater is created without a window');

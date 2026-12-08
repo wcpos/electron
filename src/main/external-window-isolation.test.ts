@@ -42,16 +42,12 @@ class BrowserWindowMock {
 
 type IpcListener = (event: unknown, args: unknown) => unknown;
 const ipcOnListeners = new Map<string, IpcListener>();
-const ipcHandleListeners = new Map<string, IpcListener>();
 
 const electronMock = {
 	BrowserWindow: BrowserWindowMock,
 	ipcMain: {
 		on(channel: string, listener: IpcListener) {
 			ipcOnListeners.set(channel, listener);
-		},
-		handle(channel: string, listener: IpcListener) {
-			ipcHandleListeners.set(channel, listener);
 		},
 	},
 };
@@ -76,12 +72,12 @@ mutableModule._load = function patchedLoad(
 };
 
 async function main() {
+	let authListener: IpcListener;
 	try {
 		// eslint-disable-next-line @typescript-eslint/no-require-imports
 		require('./print-external-url');
 		// eslint-disable-next-line @typescript-eslint/no-require-imports
-		const { initAuthHandler } = require('./auth-handler');
-		initAuthHandler();
+		({ authPrompt: authListener } = require('./auth-handler') as { authPrompt: IpcListener });
 	} finally {
 		mutableModule._load = originalLoad;
 	}
@@ -93,8 +89,7 @@ async function main() {
 		{ externalURL: 'https://store.example.com/receipt?key=wc_order_x', printJobId: 'job-1' }
 	);
 
-	const authListener = ipcHandleListeners.get('auth:prompt');
-	assert.ok(authListener, 'auth-handler should register the auth:prompt handler');
+	assert.ok(authListener, 'auth-handler should export the auth:prompt handler');
 	// Fire-and-forget: the promise only settles on user/navigation events.
 	void authListener!(
 		{},

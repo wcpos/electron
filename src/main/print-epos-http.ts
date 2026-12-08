@@ -1,15 +1,16 @@
 import * as http from 'http';
 import * as https from 'https';
 
-import { handleIpc } from './ipc';
 import { logger } from './log';
+
+import type { InvokeHandler } from './ipc-handlers';
 
 const MAX_XML_BYTES = 512 * 1024;
 const MAX_BODY_BYTES = 1024 * 1024;
 const MIN_TIMEOUT_MS = 1000;
 const MAX_TIMEOUT_MS = 30000;
 
-handleIpc('print-epos-http', async (_event, args) => {
+export const printEposHttp: InvokeHandler<'print-epos-http'> = async (_event, args) => {
 	if (!args || typeof args !== 'object') {
 		throw new Error('Invalid arguments: expected an object');
 	}
@@ -117,4 +118,4 @@ handleIpc('print-epos-http', async (_event, args) => {
 		}, requestTimeoutMs);
 		request.end(xml);
 	});
-});
+};

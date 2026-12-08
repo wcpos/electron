@@ -15,7 +15,6 @@ mutableModule._load = function patchedLoad(
 	parent: NodeModule | null,
 	isMain: boolean
 ) {
-	if (request === 'electron') return { ipcMain: { handle() {} } };
 	if (request === './log') return { logger: { error() {} } };
 	if (request === './rxdb-storage') {
 		return {

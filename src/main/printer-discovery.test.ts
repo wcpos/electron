@@ -2,8 +2,6 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import Module from 'node:module';
 
-const handledChannels: string[] = [];
-const handlers = new Map<string, (event: unknown, args: unknown) => Promise<unknown>>();
 const infoLogs: unknown[][] = [];
 const warnLogs: unknown[][] = [];
 
@@ -31,15 +29,6 @@ class FakeBonjour {
 	destroy() {}
 }
 
-const electronMock = {
-	ipcMain: {
-		handle(channel: string, handler: (event: unknown, args: unknown) => Promise<unknown>) {
-			handledChannels.push(channel);
-			handlers.set(channel, handler);
-		},
-	},
-};
-
 type ModuleWithMutableLoad = typeof Module & {
 	_load: (request: string, parent: NodeModule | null, isMain: boolean) => unknown;
 };
@@ -51,7 +40,6 @@ mutableModule._load = function patchedLoad(
 	parent: NodeModule | null,
 	isMain: boolean
 ) {
-	if (request === 'electron') return electronMock;
 	if (request === 'bonjour-service') return FakeBonjour;
 	if (request === './log') {
 		return {
@@ -71,13 +59,8 @@ mutableModule._load = function patchedLoad(
 };
 
 try {
-	const { mapMdnsServiceToPrinter } =
+	const { mapMdnsServiceToPrinter, printerDiscovery } =
 		require('./printer-discovery') as typeof import('./printer-discovery');
-
-	assert.ok(
-		handledChannels.includes('printer-discovery'),
-		'printer discovery should register the printer-discovery IPC channel'
-	);
 
 	assert.deepEqual(
 		mapMdnsServiceToPrinter({
@@ -171,9 +154,7 @@ try {
 		'services without host/address should be ignored'
 	);
 
-	const handler = handlers.get('printer-discovery');
-	assert.ok(handler);
-	const scan = handler(null, { action: 'start', timeoutMs: 250 });
+	const scan = Promise.resolve(printerDiscovery(null, { action: 'start', timeoutMs: 250 }));
 	FakeBonjour.latest.triggerError(new Error('socket failed'));
 	assert.deepEqual(
 		warnLogs,

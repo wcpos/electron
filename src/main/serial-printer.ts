@@ -1,11 +1,11 @@
 import { SerialPort } from 'serialport';
 
 import { buildSerialKey, connectionTypeForTarget, parseTarget, SERIAL_PREFIX } from './device-key';
-import { handleIpc } from './ipc';
 import { logger } from './log';
 import { type Delivery, sendRawPrint } from './raw-print';
 
 import type { DiscoveredSerialPrinter, SerialPrinterInfo } from '../ipc-channels';
+import type { InvokeHandler } from './ipc-handlers';
 
 export { SERIAL_PREFIX };
 
@@ -109,7 +109,9 @@ function createSerialDelivery(portPath: string): Delivery {
 	};
 }
 
-handleIpc('serial-discovery', async (): Promise<DiscoveredSerialPrinter[]> => {
+export const serialDiscovery: InvokeHandler<'serial-discovery'> = async (): Promise<
+	DiscoveredSerialPrinter[]
+> => {
 	// Windows: OS-paired Bluetooth Classic printers are enumerated and printed via the
 	// spooler (winspool path). Offering serial ports here would list COM ports that are
 	// already covered, leading to duplicate entries or permission conflicts.
@@ -123,18 +125,18 @@ handleIpc('serial-discovery', async (): Promise<DiscoveredSerialPrinter[]> => {
 		logger.error(`serial-discovery failed: ${err instanceof Error ? err.message : String(err)}`);
 		throw err;
 	}
-});
+};
 
-handleIpc(
-	'print-raw-serial',
-	async (_event, args: { device: string; data: number[] }): Promise<void> => {
-		if (!args || typeof args.device !== 'string') {
-			throw new Error('Invalid arguments: expected { device: string, data: number[] }');
-		}
-		const target = parseTarget(args.device);
-		if (target.kind !== 'serial') {
-			throw new Error(`Invalid serial device key: ${args.device}`);
-		}
-		return sendRawPrint(args, createSerialDelivery(target.path));
+export const printRawSerial: InvokeHandler<'print-raw-serial'> = async (
+	_event,
+	args: { device: string; data: number[] }
+): Promise<void> => {
+	if (!args || typeof args.device !== 'string') {
+		throw new Error('Invalid arguments: expected { device: string, data: number[] }');
 	}
-);
+	const target = parseTarget(args.device);
+	if (target.kind !== 'serial') {
+		throw new Error(`Invalid serial device key: ${args.device}`);
+	}
+	return sendRawPrint(args, createSerialDelivery(target.path));
+};

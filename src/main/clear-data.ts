@@ -10,6 +10,7 @@ import {
 import { t } from './translations';
 
 import type { ClearDataRequestResult } from '../ipc-channels';
+import type { InvokeHandler } from './ipc-handlers';
 
 const CLEAR_APP_DATA_ON_STARTUP_ARG = '--clear-app-data-on-startup';
 
@@ -82,4 +83,4 @@ ipcMain.on('clearData', (event, args) => {
 	clearAppDataDialog();
 });
 
-ipcMain.handle('clearData:request', () => askToClearAppData());
+export const clearDataRequest: InvokeHandler<'clearData:request'> = () => askToClearAppData();

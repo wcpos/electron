@@ -3,7 +3,6 @@ import Module from 'node:module';
 
 type Listener = (data: { result?: unknown }) => void;
 
-const handlers = new Map<string, (...args: any[]) => unknown>();
 const sentEvents: { channel: string; payload: unknown }[] = [];
 const fakeWebContents = {
 	isDestroyed: () => false,
@@ -104,15 +103,6 @@ async function main() {
 		isMain: boolean
 	) {
 		if (request === '@novu/js') return { Novu: FakeNovu };
-		if (request === 'electron') {
-			return {
-				ipcMain: {
-					handle(channel: string, handler: (...args: any[]) => unknown) {
-						handlers.set(channel, handler);
-					},
-				},
-			};
-		}
 		if (request === './window') {
 			return { getMainWindow: () => ({ webContents: fakeWebContents }) };
 		}
@@ -124,12 +114,10 @@ async function main() {
 
 	try {
 		// eslint-disable-next-line @typescript-eslint/no-require-imports
-		const { registerNovuBridge } = require('./novu') as {
-			registerNovuBridge(): void;
+		const { novuBridge: invoke } = require('./novu') as {
+			novuBridge: (...args: any[]) => unknown;
 		};
-		registerNovuBridge();
-		const invoke = handlers.get('novu');
-		assert.ok(invoke, 'novu invoke handler should be registered');
+		assert.ok(invoke, 'novu should export its invoke handler');
 		const initRequest = {
 			type: 'init',
 			subscriberId: 'subscriber-a',

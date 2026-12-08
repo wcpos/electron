@@ -10,13 +10,6 @@ type ModuleWithMutableLoad = typeof Module & {
 type Handler = (event: unknown, args: unknown) => Promise<void>;
 type TransferCallback = (err?: Error) => void;
 
-const handlers = new Map<string, Handler>();
-const fakeIpcMain = {
-	handle(channel: string, fn: Handler) {
-		handlers.set(channel, fn);
-	},
-};
-
 // Models node-usb's behaviour: no default endpoint timeout, close refused while a transfer is pending.
 const state = { transferPending: false, closed: false, recordedTimeout: -1 };
 
@@ -88,7 +81,6 @@ async function main() {
 		parent: NodeModule | null,
 		isMain: boolean
 	) {
-		if (request === 'electron') return { ipcMain: fakeIpcMain };
 		if (request === 'usb') return fakeUsb;
 		if (request === './log') {
 			return { logger: { error() {}, info() {}, warn() {}, debug() {} } };
@@ -98,10 +90,10 @@ async function main() {
 	setPlatform('darwin');
 	mock.timers.enable({ apis: ['setTimeout'] });
 
-	require('./usb-printer');
-	const handler = handlers.get('print-raw-usb');
-	assert.ok(handler, 'print-raw-usb handler must be registered');
-	assert.ok(handlers.has('usb-query-model'), 'usb-query-model handler must be registered');
+	const usbPrinter = require('./usb-printer') as typeof import('./usb-printer');
+	const handler = usbPrinter.printRawUsb as Handler;
+	assert.ok(handler, 'print-raw-usb handler must be exported');
+	assert.ok(usbPrinter.usbQueryModel, 'usb-query-model handler must be exported');
 
 	const key = buildUsbKey({
 		vid: device.deviceDescriptor.idVendor,

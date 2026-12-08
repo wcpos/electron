@@ -1,8 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { ipcMain } from 'electron';
-
 import { getImageCachePath } from './image-cache-path';
 import { logger } from './log';
 import {
@@ -10,6 +8,8 @@ import {
 	getLegacySqliteBasePath,
 	getSqliteBasePath,
 } from './rxdb-storage';
+
+import type { InvokeHandler } from './ipc-handlers';
 
 type StorageEntry = {
 	name: string;
@@ -92,7 +92,7 @@ export async function measureStorage(
 	return { entries };
 }
 
-ipcMain.handle('storage:measure', async () => {
+export const storageMeasure: InvokeHandler<'storage:measure'> = async () => {
 	try {
 		return await measureStorage(
 			getFilesystemNodeBasePath(),
@@ -104,4 +104,4 @@ ipcMain.handle('storage:measure', async () => {
 		logger.error('Failed to measure storage', error);
 		return { entries: [] };
 	}
-});
+};

@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { ipcMain } from 'electron';
-
 import { logger } from './log';
 import { getFilesystemNodeBasePath, getLegacySqliteBasePath } from './rxdb-storage';
 
-ipcMain.handle('purgeLegacyDatabases', async () => {
+import type { InvokeHandler } from './ipc-handlers';
+
+export const purgeLegacyDatabases: InvokeHandler<'purgeLegacyDatabases'> = async () => {
 	const removed: string[] = [];
 	const filesystemRoot = getFilesystemNodeBasePath();
 	try {
@@ -32,4 +32,4 @@ ipcMain.handle('purgeLegacyDatabases', async () => {
 	}
 	logger.info('Purged legacy databases', { removed });
 	return { removed };
-});
+};
