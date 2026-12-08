@@ -396,6 +396,31 @@ async function main() {
 		assert.deepEqual(await next, { type: 'success', params: { access_token: 'abc', state: 't1' } });
 	}
 
+	// Prompts arriving in separate ticks (as real IPC does) still join the one open window.
+	{
+		const before = createdWindows.length;
+		const promises = [prompt('t0')];
+		assert.equal(createdWindows.length, before + 1);
+		await new Promise((r) => setImmediate(r));
+		promises.push(prompt('t1'));
+		assert.equal(
+			createdWindows.length,
+			before + 1,
+			'a prompt in a later tick must join the open window'
+		);
+		await new Promise((r) => setImmediate(r));
+		promises.push(prompt('t2'));
+		assert.equal(createdWindows.length, before + 1);
+		redirect(createdWindows[before], 'wcpos://auth?access_token=abc&state=t0');
+		assert.deepEqual(
+			await Promise.all(promises),
+			['t0', 't1', 't2'].map((state) => ({
+				type: 'success',
+				params: { access_token: 'abc', state },
+			}))
+		);
+	}
+
 	process.exitCode = 0;
 	console.log('auth handler assertions passed');
 }
