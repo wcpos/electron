@@ -1,10 +1,10 @@
 import { Novu } from '@novu/js';
 
-import { handleIpc } from './ipc';
 import { logger } from './log';
 import { getMainWindow } from './window';
 
 import type { NovuBridgeEvent, NovuBridgeRequest, NovuBridgeResponse } from '../ipc-channels';
+import type { InvokeHandler } from './ipc-handlers';
 
 type Unsubscribe = () => void;
 type SdkResult<T> = { data?: T; error?: unknown };
@@ -221,21 +221,22 @@ function isNovuBridgeRequest(value: unknown): value is NovuBridgeRequest {
 	);
 }
 
-export function registerNovuBridge(): void {
-	handleIpc('novu', async (_event, request): Promise<NovuBridgeResponse> => {
-		// Validate before dispatch so malformed invokes get the advertised
-		// { success: false } shape instead of a rejected IPC promise.
-		if (!isNovuBridgeRequest(request)) {
-			const message = 'Invalid Novu request: malformed or unsupported request payload';
-			logger.error(message);
-			return { success: false, message };
-		}
-		try {
-			return { success: true, result: await handleRequest(request) };
-		} catch (error) {
-			const message = errorMessage(error);
-			logger.error(`Novu ${request.type} failed: ${message}`);
-			return { success: false, message };
-		}
-	});
-}
+export const novuBridge: InvokeHandler<'novu'> = async (
+	_event,
+	request
+): Promise<NovuBridgeResponse> => {
+	// Validate before dispatch so malformed invokes get the advertised
+	// { success: false } shape instead of a rejected IPC promise.
+	if (!isNovuBridgeRequest(request)) {
+		const message = 'Invalid Novu request: malformed or unsupported request payload';
+		logger.error(message);
+		return { success: false, message };
+	}
+	try {
+		return { success: true, result: await handleRequest(request) };
+	} catch (error) {
+		const message = errorMessage(error);
+		logger.error(`Novu ${request.type} failed: ${message}`);
+		return { success: false, message };
+	}
+};

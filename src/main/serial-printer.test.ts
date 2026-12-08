@@ -2,16 +2,10 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import Module from 'node:module';
 
+type PrintHandler = (_e: null, args: unknown) => Promise<void>;
+
 type ModuleWithMutableLoad = typeof Module & {
 	_load: (request: string, parent: NodeModule | null, isMain: boolean) => unknown;
-};
-
-// ── Fake ipcMain ──────────────────────────────────────────────────────────────
-const handlers = new Map<string, (...args: unknown[]) => unknown>();
-const fakeIpcMain = {
-	handle(channel: string, fn: (...args: unknown[]) => unknown) {
-		handlers.set(channel, fn);
-	},
 };
 
 // ── Fake SerialPort ───────────────────────────────────────────────────────────
@@ -86,7 +80,6 @@ function installDefaultLoad() {
 		parent: NodeModule | null,
 		isMain: boolean
 	) {
-		if (request === 'electron') return { ipcMain: fakeIpcMain };
 		if (request === './log') {
 			return { logger: { error() {}, info() {}, warn() {}, debug() {} } };
 		}
@@ -104,8 +97,7 @@ const originalPlatform = process.platform;
 async function main() {
 	installDefaultLoad();
 
-	// Load module — registers handlers at top level via ipcMain.handle
-	const { filterSerialPorts, SERIAL_PREFIX } =
+	const { filterSerialPorts, SERIAL_PREFIX, serialDiscovery, printRawSerial } =
 		require('./serial-printer') as typeof import('./serial-printer');
 
 	// ──────────────────────────────────────────────────────────────────────────
@@ -163,8 +155,8 @@ async function main() {
 	// ──────────────────────────────────────────────────────────────────────────
 	// serial-discovery handler — win32 returns [] without calling list()
 	// ──────────────────────────────────────────────────────────────────────────
-	const discoveryHandler = handlers.get('serial-discovery') as () => Promise<unknown>;
-	assert.ok(discoveryHandler, 'serial-discovery handler must be registered');
+	const discoveryHandler = serialDiscovery as () => Promise<unknown>;
+	assert.ok(discoveryHandler, 'serial-discovery handler must be exported');
 
 	FakeSerialPort.instances.length = 0;
 	FakeSerialPort.listResult = [{ path: '/dev/cu.Printer-1' }];
@@ -196,11 +188,8 @@ async function main() {
 	// ──────────────────────────────────────────────────────────────────────────
 	// print-raw-serial handler — arg validation
 	// ──────────────────────────────────────────────────────────────────────────
-	const printHandler = handlers.get('print-raw-serial') as (
-		_e: null,
-		args: unknown
-	) => Promise<void>;
-	assert.ok(printHandler, 'print-raw-serial handler must be registered');
+	const printHandler = printRawSerial as PrintHandler;
+	assert.ok(printHandler, 'print-raw-serial handler must be exported');
 
 	// missing args
 	await assert.rejects(
@@ -259,7 +248,6 @@ async function main() {
 
 	// Re-require with a FakeSerialPort variant that fails on write
 	delete require.cache[require.resolve('./serial-printer')];
-	handlers.clear();
 
 	class WriteFailSerialPort extends FakeSerialPort {
 		constructor(opts: { path: string; baudRate: number; autoOpen: boolean }) {
@@ -273,7 +261,6 @@ async function main() {
 		parent: NodeModule | null,
 		isMain: boolean
 	) {
-		if (request === 'electron') return { ipcMain: fakeIpcMain };
 		if (request === './log') {
 			return { logger: { error() {}, info() {}, warn() {}, debug() {} } };
 		}
@@ -281,12 +268,8 @@ async function main() {
 		return originalLoad.call(this, request, parent, isMain);
 	};
 
-	require('./serial-printer');
-
-	const printHandlerWriteFail = handlers.get('print-raw-serial') as (
-		_e: null,
-		args: unknown
-	) => Promise<void>;
+	const printHandlerWriteFail = (require('./serial-printer') as typeof import('./serial-printer'))
+		.printRawSerial as PrintHandler;
 
 	FakeSerialPort.instances.length = 0;
 	await assert.rejects(
@@ -315,7 +298,6 @@ async function main() {
 	// the print timeout). The module's PRINT_TIMEOUT_MS export is set to a
 	// small value so the test runs fast.
 	delete require.cache[require.resolve('./serial-printer')];
-	handlers.clear();
 
 	let capturedOpenCallback: PortCallback | null = null;
 
@@ -336,7 +318,6 @@ async function main() {
 		parent: NodeModule | null,
 		isMain: boolean
 	) {
-		if (request === 'electron') return { ipcMain: fakeIpcMain };
 		if (request === './log') {
 			return { logger: { error() {}, info() {}, warn() {}, debug() {} } };
 		}
@@ -347,14 +328,11 @@ async function main() {
 	// Shrink the timeout to 10ms so the test completes immediately.
 	// printConfig is an exported mutable object — mutating its property affects the
 	// live module scope because the handler reads printConfig.timeoutMs at call time.
-	const { printConfig } = require('./serial-printer') as typeof import('./serial-printer');
+	const { printConfig, printRawSerial: ghostPrint } =
+		require('./serial-printer') as typeof import('./serial-printer');
+	const ghostPrintHandler = ghostPrint as PrintHandler;
 	const originalTimeoutMs = printConfig.timeoutMs;
 	printConfig.timeoutMs = 10;
-
-	const ghostPrintHandler = handlers.get('print-raw-serial') as (
-		_e: null,
-		args: unknown
-	) => Promise<void>;
 
 	FakeSerialPort.instances.length = 0;
 	capturedOpenCallback = null;

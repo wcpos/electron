@@ -8,13 +8,13 @@ import {
 } from 'usb';
 
 import { buildUsbKey, connectionTypeForTarget, parseTarget } from './device-key';
-import { handleIpc } from './ipc';
 import { logger } from './log';
 import { type Delivery, rawPrintBufferFromData, sendRawBytes } from './raw-print';
 import { parseUsbModelReply } from './usb-model-reply';
 import { listSpoolerPrinters, printRawToSpooler } from './winspool-printer';
 
 import type { UsbPrinterInfo } from '../ipc-channels';
+import type { InvokeHandler } from './ipc-handlers';
 
 const USB_PRINTER_CLASS = 0x07;
 const USB_PRINT_TIMEOUT_MS = 20_000;
@@ -167,7 +167,10 @@ function findUsbDevice(key: string): Device | undefined {
 	);
 }
 
-handleIpc('usb-query-model', async (_event, args): Promise<string | null> => {
+export const usbQueryModel: InvokeHandler<'usb-query-model'> = async (
+	_event,
+	args
+): Promise<string | null> => {
 	const startedAt = Date.now();
 	const device = findUsbDevice(args.device);
 	if (!device) {
@@ -240,9 +243,11 @@ handleIpc('usb-query-model', async (_event, args): Promise<string | null> => {
 			// already closed
 		}
 	}
-});
+};
 
-handleIpc('usb-discovery', async (event): Promise<UsbPrinterInfo[]> => {
+export const usbDiscovery: InvokeHandler<'usb-discovery'> = async (
+	event
+): Promise<UsbPrinterInfo[]> => {
 	// Windows: libusb can enumerate USB printers but cannot claim them — plug-and-play
 	// binds usbprint.sys (or a vendor driver) to every USB printer, and libusb I/O
 	// requires a WinUSB-class driver. Listing libusb devices here would offer printers
@@ -259,48 +264,48 @@ handleIpc('usb-discovery', async (event): Promise<UsbPrinterInfo[]> => {
 			return discoveredPrinter(id, (await readProductName(d)) ?? `USB printer (${id})`);
 		})
 	);
-});
+};
 
-handleIpc(
-	'print-raw-usb',
-	async (_event, args: { device: string; data: number[] }): Promise<void> => {
-		if (!args || typeof args.device !== 'string') {
-			throw new Error('Invalid arguments: expected { device: string, data: number[] }');
-		}
-		const bytes = rawPrintBufferFromData(args.data);
-
-		const target = parseTarget(args.device);
-		if (target.kind === 'winspool') {
-			if (process.platform !== 'win32') {
-				throw new Error('Spooler device keys are only valid on Windows');
-			}
-			const printerName = target.queue;
-			await printRawToSpooler(printerName, bytes);
-			logger.info(`print-raw-usb spooled ${bytes.length} bytes to "${printerName}"`);
-			return;
-		}
-
-		if (target.kind !== 'usb') throw new Error(`Invalid USB device key: ${args.device}`);
-
-		if (process.platform === 'win32') {
-			// A `usb:` key saved by an older version can never work here (usbprint.sys owns
-			// the device); a fresh scan yields a working `winspool:` key.
-			throw new Error(
-				'Direct USB printing is not supported on Windows. Open the printer settings, re-scan for USB printers, and select your installed Windows printer.'
-			);
-		}
-
-		const { vid, pid, bus: busNumber, address: deviceAddress } = target;
-
-		const device = getDeviceList().find(
-			(d) =>
-				d.deviceDescriptor.idVendor === vid &&
-				d.deviceDescriptor.idProduct === pid &&
-				d.busNumber === busNumber &&
-				d.deviceAddress === deviceAddress
-		);
-		if (!device) throw new Error(`USB printer ${args.device} not found`);
-
-		await sendRawBytes(bytes, createUsbDelivery(args.device, device));
+export const printRawUsb: InvokeHandler<'print-raw-usb'> = async (
+	_event,
+	args: { device: string; data: number[] }
+): Promise<void> => {
+	if (!args || typeof args.device !== 'string') {
+		throw new Error('Invalid arguments: expected { device: string, data: number[] }');
 	}
-);
+	const bytes = rawPrintBufferFromData(args.data);
+
+	const target = parseTarget(args.device);
+	if (target.kind === 'winspool') {
+		if (process.platform !== 'win32') {
+			throw new Error('Spooler device keys are only valid on Windows');
+		}
+		const printerName = target.queue;
+		await printRawToSpooler(printerName, bytes);
+		logger.info(`print-raw-usb spooled ${bytes.length} bytes to "${printerName}"`);
+		return;
+	}
+
+	if (target.kind !== 'usb') throw new Error(`Invalid USB device key: ${args.device}`);
+
+	if (process.platform === 'win32') {
+		// A `usb:` key saved by an older version can never work here (usbprint.sys owns
+		// the device); a fresh scan yields a working `winspool:` key.
+		throw new Error(
+			'Direct USB printing is not supported on Windows. Open the printer settings, re-scan for USB printers, and select your installed Windows printer.'
+		);
+	}
+
+	const { vid, pid, bus: busNumber, address: deviceAddress } = target;
+
+	const device = getDeviceList().find(
+		(d) =>
+			d.deviceDescriptor.idVendor === vid &&
+			d.deviceDescriptor.idProduct === pid &&
+			d.busNumber === busNumber &&
+			d.deviceAddress === deviceAddress
+	);
+	if (!device) throw new Error(`USB printer ${args.device} not found`);
+
+	await sendRawBytes(bytes, createUsbDelivery(args.device, device));
+};

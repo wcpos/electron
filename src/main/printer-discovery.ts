@@ -1,9 +1,9 @@
 import Bonjour from 'bonjour-service';
 
-import { handleIpc } from './ipc';
 import { logger } from './log';
 
 import type { DiscoveredNetworkPrinter, IpcInvokeChannels } from '../ipc-channels';
+import type { InvokeHandler } from './ipc-handlers';
 
 interface MdnsServiceLike {
 	name: string;
@@ -163,7 +163,7 @@ async function discoverPrinters(timeoutMs: number): Promise<DiscoveredNetworkPri
 	});
 }
 
-handleIpc('printer-discovery', async (_event, args) => {
+export const printerDiscovery: InvokeHandler<'printer-discovery'> = async (_event, args) => {
 	const request = parseRequest(args);
 	if (request.action === 'stop') {
 		stopActiveScan();
@@ -177,4 +177,4 @@ handleIpc('printer-discovery', async (_event, args) => {
 		logger.error('[printer-discovery] failed', error);
 		throw error;
 	}
-});
+};

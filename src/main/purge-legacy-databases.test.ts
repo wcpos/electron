@@ -6,7 +6,6 @@ import Module from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'purge-legacy-test-'));
-const handlers = new Map<string, () => Promise<{ removed: string[] }>>();
 const infoLines: unknown[][] = [];
 const mutableModule = Module as typeof Module & { _load: (...args: any[]) => any };
 const originalLoad = mutableModule._load;
@@ -14,11 +13,7 @@ mutableModule._load = function (request: string, ...args: any[]) {
 	if (request === 'electron') {
 		return {
 			app: { getPath: () => fixture },
-			ipcMain: {
-				handle: (channel: string, handler: () => Promise<{ removed: string[] }>) =>
-					handlers.set(channel, handler),
-				on() {},
-			},
+			ipcMain: { on() {} },
 		};
 	}
 	if (request === './log')
@@ -29,16 +24,16 @@ mutableModule._load = function (request: string, ...args: any[]) {
 
 async function main() {
 	let clearPendingAppDataOnStartup: typeof import('./clear-data').clearPendingAppDataOnStartup;
+	let purge: () => Promise<{ removed: string[] }>;
 	try {
 		// eslint-disable-next-line @typescript-eslint/no-require-imports
-		require('./purge-legacy-databases');
+		({ purgeLegacyDatabases: purge } = require('./purge-legacy-databases'));
 		// eslint-disable-next-line @typescript-eslint/no-require-imports
 		({ clearPendingAppDataOnStartup } = require('./clear-data'));
 	} finally {
 		mutableModule._load = originalLoad;
 	}
-	const purge = handlers.get('purgeLegacyDatabases');
-	assert.ok(purge, 'purge IPC channel is registered');
+	assert.ok(purge, 'purge IPC handler is exported');
 	assert.deepEqual(await purge(), { removed: [] });
 	const filesystemRoot = path.join(fixture, 'wcpos_fsdbs');
 	const legacyRoot = path.join(fixture, 'wcpos_dbs');

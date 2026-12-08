@@ -37,7 +37,6 @@ class FakeSocket extends EventEmitter {
 	}
 }
 
-const handlers = new Map<string, (...args: unknown[]) => unknown>();
 const infoLogs: unknown[][] = [];
 const mutableModule = Module as ModuleWithMutableLoad;
 const originalLoad = mutableModule._load;
@@ -48,15 +47,6 @@ mutableModule._load = function patchedLoad(
 	isMain: boolean
 ) {
 	if (request === 'net') return { Socket: FakeSocket };
-	if (request === 'electron') {
-		return {
-			ipcMain: {
-				handle(channel: string, handler: (...args: unknown[]) => unknown) {
-					handlers.set(channel, handler);
-				},
-			},
-		};
-	}
 	if (request === './log') {
 		return {
 			logger: {
@@ -75,7 +65,8 @@ mutableModule._load = function patchedLoad(
 (async () => {
 	try {
 		// eslint-disable-next-line @typescript-eslint/no-require-imports -- test installs Module._load fakes before loading the module
-		const { createTcpDelivery } = require('./print-raw-tcp') as {
+		const { createTcpDelivery, printRawTcp } = require('./print-raw-tcp') as {
+			printRawTcp: (...args: unknown[]) => Promise<unknown>;
 			createTcpDelivery: (
 				host: string,
 				port: number
@@ -116,8 +107,8 @@ mutableModule._load = function patchedLoad(
 		assert.doesNotThrow(() => createTcpDelivery('h', 1).cleanup());
 
 		// Invalid payloads are rejected before a socket exists, so nothing leaks.
-		const handler = handlers.get('print-raw-tcp');
-		assert.ok(handler, 'print-raw-tcp handler should be registered');
+		const handler = printRawTcp;
+		assert.ok(handler, 'print-raw-tcp handler should be exported');
 		await handler(null, { host: '192.168.1.50', port: 9100, data: [0x1b, 0x40] });
 		assert.ok(
 			infoLogs.some(

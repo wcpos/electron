@@ -56,7 +56,6 @@ class FakeRequest extends EventEmitter {
 	}
 }
 
-const handlers = new Map<string, Handler>();
 const requests: { transport: 'http' | 'https'; request: FakeRequest }[] = [];
 const infoLogs: unknown[][] = [];
 const warnLogs: unknown[][] = [];
@@ -82,15 +81,6 @@ mutableModule._load = function patchedLoad(
 	parent: NodeModule | null,
 	isMain: boolean
 ) {
-	if (request === 'electron') {
-		return {
-			ipcMain: {
-				handle(channel: string, handler: Handler) {
-					handlers.set(channel, handler);
-				},
-			},
-		};
-	}
 	if (request === './log') {
 		return {
 			logger: {
@@ -121,9 +111,8 @@ const validRequest = {
 (async () => {
 	try {
 		// eslint-disable-next-line @typescript-eslint/no-require-imports -- fakes must be installed before module load
-		require('./print-epos-http');
-		const handler = handlers.get('print-epos-http');
-		assert.ok(handler, 'print-epos-http handler should be registered');
+		const handler = (require('./print-epos-http') as { printEposHttp: Handler }).printEposHttp;
+		assert.ok(handler, 'print-epos-http handler should be exported');
 
 		for (const [port, expectedTransport] of [
 			[443, 'https'],

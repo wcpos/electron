@@ -1,8 +1,9 @@
 import * as net from 'net';
 
-import { handleIpc } from './ipc';
 import { logger } from './log';
 import { type Delivery, sendRawPrint } from './raw-print';
+
+import type { InvokeHandler } from './ipc-handlers';
 
 const TCP_PRINT_TIMEOUT_MS = 10_000;
 
@@ -55,7 +56,7 @@ export function createTcpDelivery(host: string, port: number): Delivery {
 	};
 }
 
-handleIpc('print-raw-tcp', async (_event, args) => {
+export const printRawTcp: InvokeHandler<'print-raw-tcp'> = async (_event, args) => {
 	if (!args || typeof args !== 'object') {
 		throw new Error('Invalid arguments: expected an object');
 	}
@@ -78,4 +79,4 @@ handleIpc('print-raw-tcp', async (_event, args) => {
 		});
 		throw error;
 	}
-});
+};

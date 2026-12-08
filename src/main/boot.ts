@@ -24,7 +24,6 @@ export interface BootDeps {
 	getMainWindow: () => BrowserWindow | null;
 	registerBluetoothSelection: (window: BrowserWindow) => void;
 	registerScannerDeviceSelection: (window: BrowserWindow) => void;
-	initAuthHandler: () => void;
 	initProtocolHandling: () => void;
 	registerMenu: () => void;
 	createUpdater: (mainWindow: BrowserWindow) => AppUpdater;
@@ -163,7 +162,7 @@ export function bootPlan(deps: BootDeps): BootPhase[] {
 			name: 'create-window',
 			run: (ctx) => {
 				deps.logger.info('Starting app');
-				// Deliberately not fatal here: auth-handler, protocol-handling and menu
+				// Deliberately not fatal here: protocol-handling and menu
 				// must still register so a window re-created later (macOS `activate`)
 				// is fully functional. boot() rejects at the end if no window exists.
 				createMainWindowContext(deps, ctx);
@@ -172,10 +171,6 @@ export function bootPlan(deps: BootDeps): BootPhase[] {
 		{
 			name: 'bluetooth-selection',
 			run: (ctx) => wireMainWindowConsumers(deps, ctx),
-		},
-		{
-			name: 'auth-handler',
-			run: () => deps.initAuthHandler(),
 		},
 		{
 			name: 'protocol-handling',

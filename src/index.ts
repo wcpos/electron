@@ -1,4 +1,4 @@
-import { app, BrowserWindow, net, powerMonitor, session } from 'electron';
+import { app, BrowserWindow, ipcMain, net, powerMonitor, session } from 'electron';
 
 import {
 	type AppContext,
@@ -8,7 +8,7 @@ import {
 	recreateMainWindow,
 	shouldRecreateOnActivate,
 } from './main/boot';
-import { initAuthHandler } from './main/auth-handler';
+import { registerIpcHandlers } from './main/ipc-handlers';
 import { clearPendingAppDataOnStartup } from './main/clear-data';
 import { toggleHardwareAcceleration } from './main/config';
 import { installExtensions } from './main/extensions';
@@ -16,7 +16,6 @@ import { registerBluetoothSelection } from './main/bluetooth-select';
 import { registerScannerDeviceSelection } from './main/device-select';
 import { registerFrameHeaderRelaxation } from './main/frame-headers';
 import { logger } from './main/log';
-import { registerNovuBridge } from './main/novu';
 import { registerPermissionHandlers } from './main/permissions';
 import { initializeRxdbStorageBridge } from './main/rxdb-storage';
 import { registerMenu } from './main/menu';
@@ -24,20 +23,12 @@ import { initProtocolHandling } from './main/protocol';
 import { loadTranslations } from './main/translations';
 import { AutoUpdater, setUpdater } from './main/update';
 import { createWindow, getMainWindow } from './main/window';
-import './main/http-bridge';
 import './main/image-cache';
-import './main/storage-measure';
-import './main/purge-legacy-databases';
 import './main/print-external-url';
-import './main/print-raw-tcp';
-import './main/print-epos-http';
-import './main/serial-printer';
-import './main/usb-printer';
-import './main/printer-discovery';
 import './main/open-external-url';
 import './main/telemetry-consent';
 
-registerNovuBridge();
+registerIpcHandlers(ipcMain);
 
 // enabled logging when in development
 // if (process.env.NODE_ENV === 'development') {
@@ -72,7 +63,6 @@ const bootDeps: BootDeps = {
 	getMainWindow,
 	registerBluetoothSelection,
 	registerScannerDeviceSelection,
-	initAuthHandler,
 	initProtocolHandling,
 	registerMenu,
 	createUpdater: (mainWindow) => setUpdater(new AutoUpdater(mainWindow)),

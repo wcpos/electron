@@ -41,6 +41,7 @@ type ChallengeClearer = {
 };
 
 type AxiosModule = {
+	httpRequest: AxiosHandler;
 	createAxiosChannelHandler(fetchImpl?: FetchImpl, clearer?: ChallengeClearer): AxiosHandler;
 };
 
@@ -78,7 +79,6 @@ const challengeResponse = () =>
 		headers: { 'Content-Type': 'text/html; charset=UTF-8', 'cf-mitigated': 'challenge' },
 	});
 
-let registeredHandler: AxiosHandler | undefined;
 let responder: (url: string, init?: RequestInit) => Promise<Response> | Response = () =>
 	new Response(JSON.stringify({ products: [] }), {
 		status: 200,
@@ -94,15 +94,7 @@ const fakeFetch = ((input: string | URL | Request, init?: RequestInit) => {
 const debugCalls: unknown[][] = [];
 const errorCalls: unknown[][] = [];
 
-const electronMock = {
-	ipcMain: {
-		handle(channel: string, handler: AxiosHandler) {
-			assert.equal(channel, 'http-request');
-			registeredHandler = handler;
-		},
-	},
-	net: { fetch: fakeFetch },
-};
+const electronMock = { net: { fetch: fakeFetch } };
 
 const warnCalls: unknown[][] = [];
 const loggerMock = {
@@ -161,7 +153,7 @@ async function main() {
 
 	try {
 		const axiosModule = loadAxiosModule();
-		assert.ok(registeredHandler, 'http-request IPC handler should be registered');
+		assert.ok(axiosModule.httpRequest, 'http-request IPC handler should be exported');
 		let handler = axiosModule.createAxiosChannelHandler(fakeFetch, fakeClearer);
 
 		const success = await handler(undefined, {
@@ -196,9 +188,9 @@ async function main() {
 
 		resetCalls();
 		process.env.WCPOS_LOG_HTTP_BODIES = '1';
-		registeredHandler = undefined;
-		handler = loadAxiosModule().createAxiosChannelHandler(fakeFetch, fakeClearer);
-		assert.ok(registeredHandler, 'http-request IPC handler should be re-registered');
+		const reloaded = loadAxiosModule();
+		handler = reloaded.createAxiosChannelHandler(fakeFetch, fakeClearer);
+		assert.ok(reloaded.httpRequest, 'http-request IPC handler should be re-exported');
 
 		await handler(undefined, {
 			type: 'request',

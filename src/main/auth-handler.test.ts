@@ -45,15 +45,7 @@ class BrowserWindowMock {
 }
 
 type IpcListener = (event: unknown, args: unknown) => Promise<unknown>;
-const ipcHandleListeners = new Map<string, IpcListener>();
-const electronMock = {
-	BrowserWindow: BrowserWindowMock,
-	ipcMain: {
-		handle(channel: string, listener: IpcListener) {
-			ipcHandleListeners.set(channel, listener);
-		},
-	},
-};
+const electronMock = { BrowserWindow: BrowserWindowMock };
 const loggerMock = { info() {}, warn() {}, error() {} };
 
 type ModuleWithMutableLoad = typeof Module & {
@@ -83,16 +75,14 @@ async function isPending(p: Promise<unknown>): Promise<boolean> {
 
 async function main() {
 	process.exitCode = 1;
+	let listener: IpcListener;
 	try {
 		// eslint-disable-next-line @typescript-eslint/no-require-imports
-		const { initAuthHandler } = require('./auth-handler');
-		initAuthHandler();
+		({ authPrompt: listener } = require('./auth-handler') as { authPrompt: IpcListener });
 	} finally {
 		mutableModule._load = originalLoad;
 	}
-
-	const listener = ipcHandleListeners.get('auth:prompt');
-	assert.ok(listener, 'auth-handler should register the auth:prompt handler');
+	assert.ok(listener, 'auth-handler should export the auth:prompt handler');
 
 	// Aborted initial load keeps the login open.
 	{

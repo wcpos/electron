@@ -16,7 +16,7 @@ type DialogCall = {
 const CLEAR_FLAG = '--clear-app-data-on-startup';
 
 const onListeners = new Map<string, Listener>();
-const handlers = new Map<string, Listener>();
+let clearDataRequest: Listener | undefined;
 const dialogCalls: DialogCall[] = [];
 const relaunchCalls: { args?: string[] }[] = [];
 let quitCalls = 0;
@@ -31,9 +31,6 @@ const fakeElectron = {
 	ipcMain: {
 		on(channel: string, fn: Listener) {
 			onListeners.set(channel, fn);
-		},
-		handle(channel: string, fn: Listener) {
-			handlers.set(channel, fn);
 		},
 	},
 	dialog: {
@@ -72,9 +69,8 @@ mutableModule._load = function patchedLoad(
 const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 const getHandler = () => {
-	const handler = handlers.get('clearData:request');
-	assert.ok(handler, "'clearData:request' handler is registered");
-	return handler;
+	assert.ok(clearDataRequest, "'clearData:request' handler is exported");
+	return clearDataRequest;
 };
 
 const lastDialog = () => {
@@ -84,7 +80,7 @@ const lastDialog = () => {
 
 async function handleRegistered() {
 	resetRecorders();
-	assert.ok(handlers.has('clearData:request'), "'clearData:request' is in the handle map");
+	assert.ok(clearDataRequest, "'clearData:request' handler is exported");
 	assert.ok(onListeners.has('clearData'), "'clearData' is still in the on map");
 }
 
@@ -164,7 +160,7 @@ async function dialogRejectionRejectsTheInvoke() {
 async function main() {
 	try {
 		// eslint-disable-next-line @typescript-eslint/no-require-imports
-		require('./clear-data');
+		({ clearDataRequest } = require('./clear-data') as { clearDataRequest: Listener });
 	} finally {
 		mutableModule._load = originalLoad;
 	}

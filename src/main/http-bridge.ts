@@ -3,13 +3,14 @@
 // underneath is Chromium's net.fetch. Formerly src/main/axios.ts on the 'axios'
 // channel, renamed when the axios library left the main process entirely.
 
-import { ipcMain, net } from 'electron';
+import { net } from 'electron';
 
 import { getDefaultChallengeClearer, isChallengeResponse } from './cloudflare-challenge';
 import { logger } from './log';
 import { isDevelopment } from './util';
 
 import type { ChallengeClearer } from './cloudflare-challenge';
+import type { InvokeHandler } from './ipc-handlers';
 
 /**
  * Extract a short label from the request config for logging.
@@ -398,4 +399,4 @@ export function createAxiosChannelHandler(
 }
 
 // Renderer IPC starts after app ready, which is required by net.fetch.
-ipcMain.handle('http-request', createAxiosChannelHandler());
+export const httpRequest: InvokeHandler<'http-request'> = createAxiosChannelHandler();

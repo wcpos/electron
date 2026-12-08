@@ -57,6 +57,7 @@
 		"test:http-bridge": "ts-node src/main/http-bridge.test.ts",
 		"test:cloudflare-challenge": "ts-node src/main/cloudflare-challenge.test.ts",
 		"test:preload": "ts-node src/preload.test.ts",
+		"test:ipc-handlers": "ts-node src/main/ipc-handlers.test.ts",
 		"test:usb-model-reply": "ts-node src/main/usb-model-reply.test.ts",
 		"test:usb-printer": "ts-node src/main/usb-printer.test.ts",
 		"test:translations": "ts-node --files src/main/translations/index.test.ts",
