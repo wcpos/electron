@@ -9,6 +9,11 @@ class BrowserWindowMock {
 	webContentsListeners = new Map<string, EventListener>();
 	windowListeners = new Map<string, EventListener>();
 	closeCalls = 0;
+	focusCalls = 0;
+	restoreCalls = 0;
+	loadCalls = 0;
+	visible = false;
+	minimized = false;
 	webContents = {
 		on: (event: string, listener: EventListener) => {
 			this.webContentsListeners.set(event, listener);
@@ -32,13 +37,26 @@ class BrowserWindowMock {
 		this.webContentsListeners.get(event)?.(...args);
 	}
 	loadURL(): Promise<void> {
+		this.loadCalls++;
 		return nextLoadResult;
 	}
 	isDestroyed() {
 		return false;
 	}
+	isVisible() {
+		return this.visible;
+	}
+	isMinimized() {
+		return this.minimized;
+	}
+	restore() {
+		this.restoreCalls++;
+		this.minimized = false;
+	}
 	show() {}
-	focus() {}
+	focus() {
+		this.focusCalls++;
+	}
 	close() {
 		this.closeCalls++;
 	}
@@ -143,6 +161,148 @@ async function main() {
 				"Failed to load auth page: ERR_NAME_NOT_RESOLVED (-105) loading 'https://store.example.com/wp-login.php'",
 		});
 		assert.equal(window.closeCalls, 1);
+	}
+
+	// One login window per site. Every case below settles its windows, so the registry is
+	// empty again; each case's first call creating a new window proves the last one cleaned up.
+	const SITE = 'https://store.example.com/wcpos-login/';
+	const prompt = (state?: string, site = SITE) =>
+		listener(
+			{},
+			{
+				authUrl: state === undefined ? site : `${site}?state=${state}`,
+				redirectUri: 'wcpos://auth',
+				state,
+			}
+		);
+	const redirect = (window: BrowserWindowMock, url: string) =>
+		window.emitWebContents('will-navigate', { preventDefault() {} }, url);
+	nextLoadResult = new Promise<void>(() => {});
+
+	// Six concurrent callers share one window and each gets its own state back.
+	{
+		const before = createdWindows.length;
+		const states = ['s0', 's1', 's2', 's3', 's4', 's5'];
+		const promises = [prompt(states[0])];
+		assert.equal(createdWindows.length, before + 1);
+		const window = createdWindows[before];
+		window.visible = true;
+		window.minimized = true;
+		const focusBefore = window.focusCalls;
+		promises.push(...states.slice(1).map((state) => prompt(state)));
+		assert.equal(createdWindows.length, before + 1, 'joiners must not open another window');
+		assert.equal(window.loadCalls, 1, 'joiners must not reload the open window');
+		assert.equal(window.restoreCalls, 1, 'a minimized login window is restored');
+		assert.ok(window.focusCalls > focusBefore, 'a joiner brings the open window forward');
+		for (const promise of promises) assert.equal(await isPending(promise), true);
+		redirect(window, 'wcpos://auth?access_token=abc&state=s0');
+		const results = await Promise.all(promises);
+		results.forEach((result, index) => {
+			assert.deepEqual(result, {
+				type: 'success',
+				params: { access_token: 'abc', state: states[index] },
+			});
+		});
+		assert.equal(window.closeCalls, 1);
+	}
+
+	// A redirect whose state is not the owner's gives joiners no tokens.
+	for (const [redirectUrl, ownerParams] of [
+		['wcpos://auth?access_token=abc&state=evil', { access_token: 'abc', state: 'evil' }],
+		['wcpos://auth?access_token=abc', { access_token: 'abc' }],
+	] as const) {
+		const before = createdWindows.length;
+		const promises = ['s0', 's1', 's2'].map((state) => prompt(state));
+		assert.equal(createdWindows.length, before + 1);
+		redirect(createdWindows[before], redirectUrl);
+		const [owner, ...joiners] = await Promise.all(promises);
+		assert.deepEqual(owner, { type: 'success', params: ownerParams });
+		for (const joiner of joiners) {
+			assert.deepEqual(joiner, { type: 'error', error: 'Login returned an unexpected state' });
+			assert.ok(!JSON.stringify(joiner).includes('access_token'));
+		}
+	}
+
+	// Closing the window dismisses every caller, and the next call opens exactly one window.
+	{
+		const before = createdWindows.length;
+		const first = prompt('s0');
+		const window = createdWindows[before];
+		const focusBefore = window.focusCalls;
+		const promises = [first, prompt('s1'), prompt('s2')];
+		assert.equal(window.focusCalls, focusBefore, 'a window not yet visible is left to reveal');
+		window.emit('closed');
+		for (const result of await Promise.all(promises)) {
+			assert.deepEqual(result, { type: 'dismiss' });
+		}
+		assert.equal(createdWindows.length, before + 1, 'closing must not open another window');
+		const next = prompt('s3');
+		assert.equal(createdWindows.length, before + 2);
+		createdWindows[before + 1].emit('closed');
+		assert.deepEqual(await next, { type: 'dismiss' });
+	}
+
+	// Two sites at once: separate windows, separate callers, no cross-delivery.
+	{
+		const SITE_A = 'https://a.example.com/wcpos-login/';
+		const SITE_B = 'https://b.example.com/wcpos-login/';
+		const before = createdWindows.length;
+		const a = [prompt('a0', SITE_A), prompt('a1', SITE_A)];
+		const b = [prompt('b0', SITE_B), prompt('b1', SITE_B)];
+		assert.equal(createdWindows.length, before + 2);
+		const [windowA, windowB] = [createdWindows[before], createdWindows[before + 1]];
+		redirect(windowA, 'wcpos://auth?access_token=tokA&state=a0');
+		assert.deepEqual(await Promise.all(a), [
+			{ type: 'success', params: { access_token: 'tokA', state: 'a0' } },
+			{ type: 'success', params: { access_token: 'tokA', state: 'a1' } },
+		]);
+		for (const promise of b) assert.equal(await isPending(promise), true);
+		assert.equal(windowB.closeCalls, 0);
+		redirect(windowB, 'wcpos://auth?access_token=tokB&state=b0');
+		assert.deepEqual(await Promise.all(b), [
+			{ type: 'success', params: { access_token: 'tokB', state: 'b0' } },
+			{ type: 'success', params: { access_token: 'tokB', state: 'b1' } },
+		]);
+	}
+
+	// Escape cancels every caller.
+	{
+		const before = createdWindows.length;
+		const promises = [prompt('s0'), prompt('s1')];
+		assert.equal(createdWindows.length, before + 1);
+		createdWindows[before].emitWebContents(
+			'before-input-event',
+			{},
+			{ type: 'keyDown', key: 'Escape' }
+		);
+		assert.deepEqual(await Promise.all(promises), [{ type: 'cancel' }, { type: 'cancel' }]);
+	}
+
+	// A load failure fails every caller with the same error.
+	{
+		const before = createdWindows.length;
+		const promises = [prompt('s0'), prompt('s1')];
+		assert.equal(createdWindows.length, before + 1);
+		createdWindows[before].emitWebContents('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED');
+		const error = { type: 'error', error: 'Failed to load auth page: ERR_NAME_NOT_RESOLVED' };
+		assert.deepEqual(await Promise.all(promises), [error, error]);
+	}
+
+	// An owner without a state (older renderer) shares the result unchanged; a joiner without
+	// a state behind an owner with one gets the matched result unchanged.
+	{
+		const before = createdWindows.length;
+		const stateless = [prompt(), prompt('s1')];
+		assert.equal(createdWindows.length, before + 1);
+		redirect(createdWindows[before], 'wcpos://auth?access_token=abc');
+		const success = { type: 'success', params: { access_token: 'abc' } };
+		assert.deepEqual(await Promise.all(stateless), [success, success]);
+
+		const promises = [prompt('s0'), prompt()];
+		assert.equal(createdWindows.length, before + 2);
+		redirect(createdWindows[before + 1], 'wcpos://auth?access_token=abc&state=s0');
+		const matched = { type: 'success', params: { access_token: 'abc', state: 's0' } };
+		assert.deepEqual(await Promise.all(promises), [matched, matched]);
 	}
 
 	process.exitCode = 0;

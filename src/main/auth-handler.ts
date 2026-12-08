@@ -57,15 +57,93 @@ function parseAuthUrl(url: string): AuthResult {
 	}
 }
 
-/** The `auth:prompt` handler: opens the login window and resolves with the redirect's result. */
+/** One `auth:prompt` call waiting on a login window, with the CSRF state it was given. */
+interface LoginWaiter {
+	state: string | undefined;
+	resolve: (result: AuthResult) => void;
+}
+
+/** An open login window; `waiters[0]` is the owner, the call that created the window. */
+interface LoginSession {
+	window: BrowserWindow;
+	ownerState: string | undefined;
+	waiters: LoginWaiter[];
+}
+
+/**
+ * Open login windows by site key. A rejected refresh token in the renderer can fire one
+ * `auth:prompt` per in-flight request, so later calls for the same site join the open
+ * window instead of stacking another one.
+ */
+const openLogins = new Map<string, LoginSession>();
+
+/**
+ * The site a login is for: origin + path, ignoring query and hash (each caller's URL carries
+ * its own `state`). A URL that does not parse, or whose origin is opaque ('null', e.g. a
+ * custom scheme), keys on the raw string so it cannot join another site's window.
+ */
+function loginKey(authUrl: string): string {
+	try {
+		const url = new URL(authUrl);
+		return url.origin === 'null' ? authUrl : url.origin + url.pathname;
+	} catch {
+		return authUrl;
+	}
+}
+
+/**
+ * What a joiner receives from a window opened with the owner's state. Tokens pass on only when
+ * the redirect echoed the owner's state; the joiner then gets its own state back, so its own
+ * renderer-side CSRF check passes. With no owner state (older renderer) there is nothing to check.
+ */
+function resultForJoiner(
+	result: AuthResult,
+	ownerState: string | undefined,
+	joinerState: string | undefined
+): AuthResult {
+	if (result.type !== 'success' || ownerState === undefined) return result;
+	if (result.params?.state !== ownerState) {
+		return { type: 'error', error: 'Login returned an unexpected state' };
+	}
+	if (joinerState === undefined) return result;
+	return { type: 'success', params: { ...result.params, state: joinerState } };
+}
+
+/** Wait on the open login window for the same site, bringing it forward if it is showing. */
+function joinLogin(
+	session: LoginSession,
+	authUrl: string,
+	state: string | undefined
+): Promise<AuthResult> {
+	log.info(`Auth prompt joined an open login window: ${urlForLog(authUrl)}`);
+	const promise = new Promise<AuthResult>((resolve) => {
+		session.waiters.push({ state, resolve });
+	});
+	const authWindow = session.window;
+	// Not yet visible: revealWhenReady will show and focus it.
+	if (!authWindow.isDestroyed() && authWindow.isVisible()) {
+		if (authWindow.isMinimized()) authWindow.restore();
+		authWindow.focus();
+	}
+	return promise;
+}
+
+/**
+ * The `auth:prompt` handler: opens the login window and resolves with the redirect's result.
+ * At most one window per site is open at a time; later calls for that site join it.
+ */
 export const authPrompt: InvokeHandler<'auth:prompt'> = async (
 	_event,
 	params: AuthPromptParams
 ): Promise<AuthResult> => {
-	const { authUrl, redirectUri } = params;
+	const { authUrl, redirectUri, state } = params;
 
 	log.info(`Auth prompt requested: ${urlForLog(authUrl)}`);
 	log.info(`Redirect URI: ${redirectUri}`);
+
+	const key = loginKey(authUrl);
+	const openSession = openLogins.get(key);
+	if (openSession) return joinLogin(openSession, authUrl, state);
 
 	const mainWindow = getMainWindow();
 
@@ -94,6 +172,13 @@ export const authPrompt: InvokeHandler<'auth:prompt'> = async (
 			},
 		});
 
+		const session: LoginSession = {
+			window: authWindow,
+			ownerState: state,
+			waiters: [{ state, resolve }],
+		};
+		openLogins.set(key, session);
+
 		let resolved = false;
 
 		const cleanup = () => {
@@ -106,8 +191,15 @@ export const authPrompt: InvokeHandler<'auth:prompt'> = async (
 			if (resolved) return;
 			resolved = true;
 			log.info(`Auth result: ${result.type}`);
+			// Unregister before resolving anyone, so a call made after this opens a fresh window.
+			if (openLogins.get(key) === session) openLogins.delete(key);
 			cleanup();
-			resolve(result);
+			// The owner gets the result as is (the renderer checks its state); joiners get theirs.
+			session.waiters.forEach((waiter, index) => {
+				waiter.resolve(
+					index === 0 ? result : resultForJoiner(result, session.ownerState, waiter.state)
+				);
+			});
 		};
 
 		// Show window when ready
