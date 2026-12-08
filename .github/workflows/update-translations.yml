@@ -33,7 +33,9 @@ jobs:
             exit 1
           fi
           echo "Updating translation version to $VERSION"
-          sed -i "s/TRANSLATION_VERSION = '.*'/TRANSLATION_VERSION = '${VERSION}'/" src/main/translations/index.ts
+          FILE=src/main/translations/translation-version.json
+          jq --tab --arg v "$VERSION" '.version = $v' "$FILE" > "$FILE.tmp"
+          mv "$FILE.tmp" "$FILE"
 
       - name: Wait for translation CDN
         env:
@@ -51,7 +53,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add src/main/translations/index.ts
+          git add src/main/translations/translation-version.json
           if ! git diff --staged --quiet; then
             BRANCH="chore/translation-version-${VERSION}"
             git checkout -b "$BRANCH"
