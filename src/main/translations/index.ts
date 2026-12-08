@@ -3,6 +3,7 @@ import { app } from 'electron';
 import Store from 'electron-store';
 
 import locales from './locales.json';
+import translationVersion from './translation-version.json';
 import en from './locales/en/electron.json';
 import { logger as log } from '../log';
 
@@ -16,14 +17,12 @@ type LocaleInfo = {
 };
 
 const store = new Store<Record<string, TranslationRecord>>();
-// On next, this is wcpos/translations' moving jsDelivr branch ref, refreshed by the CDN within about 12 hours.
-// On main, the release workflow replaces it with a CalVer tag; resolve this one-line conflict in main's favour when merging next.
-const TRANSLATION_VERSION = '2026.12.2';
+// The pin lives in translation-version.json, which update-translations.yml rewrites with `jq`.
+// On main it is a CalVer tag; on next it is wcpos/translations' moving jsDelivr branch ref,
+// refreshed by the CDN within about 12 hours. Resolve that one-line conflict in main's favour when merging next.
+const TRANSLATION_VERSION = translationVersion.version;
 // A rolling ref must be re-fetched because its content changes under the same name.
-// (Named REF, not VERSION, so the release bump regex `TRANSLATION_VERSION = '2026.12.2'` cannot match it.)
-// Typed as string: on main TRANSLATION_VERSION is a CalVer literal and the `===` below would
-// otherwise be a TypeScript no-overlap error (TS2367) on every release.
-const ROLLING_TRANSLATION_REF: string = 'next';
+const ROLLING_TRANSLATION_REF = 'next';
 // Boot awaits the translations phase before creating the window, so
 // every CDN request is bounded and falls back to the cache (or English).
 const TRANSLATION_FETCH_TIMEOUT_MS = 5000;

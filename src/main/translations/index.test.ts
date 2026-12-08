@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import Module from 'node:module';
 
+import translationVersion from './translation-version.json';
+
 type ModuleWithMutableLoad = typeof Module & {
 	_load: (request: string, parent: NodeModule | null, isMain: boolean) => unknown;
 };
@@ -72,6 +74,12 @@ async function main() {
 		'loadTranslations settles within the timeout when the CDN fetch never resolves on a pinned version';
 	assert.equal(winner, 'settled', message);
 	assert.equal(fetchCalls.length, 1, message);
+	const { version } = translationVersion;
+	assert.match(version, /^\d{4}\.\d+\.\d+$/, 'translation-version.json pins a CalVer tag on main');
+	assert.ok(
+		fetchCalls[0].startsWith(`https://cdn.jsdelivr.net/gh/wcpos/translations@${version}/`),
+		`the CDN URL carries translation-version.json's version: ${fetchCalls[0]}`
+	);
 	assert.ok(
 		logged.some(
 			(entry) => entry.level === 'error' && entry.message.includes('Failed to fetch translations')
