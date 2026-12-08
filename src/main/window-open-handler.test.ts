@@ -37,7 +37,6 @@ async function main() {
 				return {
 					app: { getVersion: () => '0.0.0-test' },
 					BrowserWindow: FakeBrowserWindow,
-					ipcMain: { on: noop },
 					shell: {
 						async openExternal(url: string) {
 							shellCalls.push(url);

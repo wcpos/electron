@@ -24,9 +24,6 @@ import { loadTranslations } from './main/translations';
 import { AutoUpdater, setUpdater } from './main/update';
 import { createWindow, getMainWindow } from './main/window';
 import './main/image-cache';
-import './main/print-external-url';
-import './main/open-external-url';
-import './main/telemetry-consent';
 
 registerIpcHandlers(ipcMain);
 

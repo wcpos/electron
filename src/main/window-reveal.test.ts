@@ -120,7 +120,6 @@ try {
 			return {
 				app: { getVersion: () => '0.0.0-test' },
 				BrowserWindow: FakeBrowserWindow,
-				ipcMain: { on: noop },
 				shell: { openExternal: noop },
 			};
 		}

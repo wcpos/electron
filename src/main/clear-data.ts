@@ -1,4 +1,4 @@
-import { app, dialog, ipcMain } from 'electron';
+import { app, dialog } from 'electron';
 import fs from 'fs-extra';
 
 import { logger } from './log';
@@ -10,7 +10,7 @@ import {
 import { t } from './translations';
 
 import type { ClearDataRequestResult } from '../ipc-channels';
-import type { InvokeHandler } from './ipc-handlers';
+import type { InvokeHandler, SendListener } from './ipc-handlers';
 
 const CLEAR_APP_DATA_ON_STARTUP_ARG = '--clear-app-data-on-startup';
 
@@ -79,8 +79,8 @@ export const clearAppDataDialog = () => {
 	askToClearAppData().catch((err) => logger.error(t('app.could_not_clear_app_data'), err));
 };
 
-ipcMain.on('clearData', (event, args) => {
+export const onClearData: SendListener<'clearData'> = () => {
 	clearAppDataDialog();
-});
+};
 
 export const clearDataRequest: InvokeHandler<'clearData:request'> = () => askToClearAppData();

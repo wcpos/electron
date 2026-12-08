@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import Module from 'node:module';
 
-import { INVOKE_CHANNELS } from '../ipc-channels';
+import { INVOKE_CHANNELS, SEND_CHANNELS } from '../ipc-channels';
 
 type ModuleWithMutableLoad = typeof Module & {
 	_load: (request: string, parent: NodeModule | null, isMain: boolean) => unknown;
@@ -15,7 +15,6 @@ const fakes: Record<string, unknown> = {
 		app: { getPath: () => '/tmp', isPackaged: false },
 		BrowserWindow: class {},
 		dialog: {},
-		ipcMain: { handle: noop, on: noop },
 		net: {},
 		session: {},
 	},
@@ -24,7 +23,13 @@ const fakes: Record<string, unknown> = {
 	'bonjour-service': class {},
 	'@novu/js': { Novu: class {} },
 	'./log': { logger: { debug: noop, error: noop, info: noop, warn: noop } },
-	'./window': { getMainWindow: (): null => null },
+	'./window': { getMainWindow: (): null => null, onWindowColorScheme: noop },
+	'./install-id': { resetInstallId: noop },
+	'electron-store': class {
+		get(): undefined {
+			return undefined;
+		}
+	},
 	'./translations': { t: (key: string) => key },
 	'./rxdb-storage': {
 		getFilesystemNodeBasePath: () => '/tmp/fs',
@@ -52,11 +57,24 @@ try {
 	mutableModule._load = originalLoad;
 }
 
+// The device choosers register these per BrowserWindow (bluetooth-select.ts, device-select.ts);
+// bluetooth-select.test.ts and device-select.test.ts pin them.
+const PER_WINDOW_CHANNELS = [
+	'bluetooth-device-selected',
+	'hid-device-selected',
+	'serial-port-selected',
+];
+
 const handled: string[] = [];
+const listened: string[] = [];
 registerIpcHandlers({
 	handle(channel: string, handler: unknown) {
 		assert.equal(typeof handler, 'function', `${channel} must register a function`);
 		handled.push(channel);
+	},
+	on(channel: string, listener: unknown) {
+		assert.equal(typeof listener, 'function', `${channel} must register a function`);
+		listened.push(channel);
 	},
 } as never);
 
@@ -65,6 +83,13 @@ assert.deepEqual(
 	[...handled].sort(),
 	[...INVOKE_CHANNELS].sort(),
 	'main registers exactly the invoke channels the preload allows'
+);
+
+assert.equal(new Set(listened).size, listened.length, 'no send channel is registered twice');
+assert.deepEqual(
+	[...listened].sort(),
+	SEND_CHANNELS.filter((channel) => !PER_WINDOW_CHANNELS.includes(channel)).sort(),
+	'main listens on exactly the send channels the preload allows, less the per-window chooser replies'
 );
 
 console.log('ipc-handlers tests passed');
