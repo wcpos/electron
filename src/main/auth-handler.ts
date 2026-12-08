@@ -78,16 +78,22 @@ interface LoginSession {
 const openLogins = new Map<string, LoginSession>();
 
 /**
- * The site a login is for: origin + path, ignoring query and hash (each caller's URL carries
- * its own `state`). A URL that does not parse, or whose origin is opaque ('null', e.g. a
- * custom scheme), keys on the raw string so it cannot join another site's window.
+ * The login a prompt asks for: the auth URL without its `state` query parameter or hash, plus
+ * the redirect URI. Only `state` differs between calls for the same login (it is random per
+ * call); every other query param (e.g. the demo button's `user=demo`) and the redirect URI pick
+ * a different login, which must not share a window or its tokens. A URL that does not parse,
+ * or whose origin is opaque ('null', e.g. a custom scheme), keys on the raw string, state
+ * included, so it never joins another window.
  */
-function loginKey(authUrl: string): string {
+function loginKey(authUrl: string, redirectUri: string): string {
 	try {
 		const url = new URL(authUrl);
-		return url.origin === 'null' ? authUrl : url.origin + url.pathname;
+		if (url.origin === 'null') return `${authUrl}\n${redirectUri}`;
+		url.searchParams.delete('state');
+		url.hash = '';
+		return `${url.toString()}\n${redirectUri}`;
 	} catch {
-		return authUrl;
+		return `${authUrl}\n${redirectUri}`;
 	}
 }
 
@@ -141,7 +147,7 @@ export const authPrompt: InvokeHandler<'auth:prompt'> = async (
 	log.info(`Auth prompt requested: ${urlForLog(authUrl)}`);
 	log.info(`Redirect URI: ${redirectUri}`);
 
-	const key = loginKey(authUrl);
+	const key = loginKey(authUrl, redirectUri);
 	const openSession = openLogins.get(key);
 	if (openSession) return joinLogin(openSession, authUrl, state);
 
@@ -177,7 +183,6 @@ export const authPrompt: InvokeHandler<'auth:prompt'> = async (
 			ownerState: state,
 			waiters: [{ state, resolve }],
 		};
-		openLogins.set(key, session);
 
 		let resolved = false;
 
@@ -275,5 +280,8 @@ export const authPrompt: InvokeHandler<'auth:prompt'> = async (
 				error: `Failed to load auth page: ${err.message}`,
 			});
 		});
+
+		// Registered last, so setup that throws leaves no dead window for later calls to join.
+		if (!resolved) openLogins.set(key, session);
 	});
 };

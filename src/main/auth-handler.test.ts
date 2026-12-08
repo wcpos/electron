@@ -4,6 +4,7 @@ import Module from 'module';
 type EventListener = (...args: unknown[]) => void;
 const createdWindows: BrowserWindowMock[] = [];
 let nextLoadResult: Promise<void>;
+let throwNextLoad = false;
 
 class BrowserWindowMock {
 	webContentsListeners = new Map<string, EventListener>();
@@ -38,6 +39,10 @@ class BrowserWindowMock {
 	}
 	loadURL(): Promise<void> {
 		this.loadCalls++;
+		if (throwNextLoad) {
+			throwNextLoad = false;
+			throw new Error('loadURL threw');
+		}
 		return nextLoadResult;
 	}
 	isDestroyed() {
@@ -303,6 +308,92 @@ async function main() {
 		redirect(createdWindows[before + 1], 'wcpos://auth?access_token=abc&state=s0');
 		const matched = { type: 'success', params: { access_token: 'abc', state: 's0' } };
 		assert.deepEqual(await Promise.all(promises), [matched, matched]);
+	}
+
+	const call = (authUrl: string, state?: string, redirectUri = 'wcpos://auth') =>
+		listener({}, { authUrl, redirectUri, state });
+
+	// Same host, different paths: separate windows, each caller gets only its own token.
+	{
+		const before = createdWindows.length;
+		const a = call('https://h.example.com/a/wcpos-login/?state=x0', 'x0');
+		const b = call('https://h.example.com/b/wcpos-login/?state=x1', 'x1');
+		assert.equal(createdWindows.length, before + 2, 'different paths must not share a window');
+		redirect(createdWindows[before], 'wcpos://auth?access_token=tokA&state=x0');
+		assert.deepEqual(await a, { type: 'success', params: { access_token: 'tokA', state: 'x0' } });
+		assert.equal(await isPending(b), true);
+		redirect(createdWindows[before + 1], 'wcpos://auth?access_token=tokB&state=x1');
+		assert.deepEqual(await b, { type: 'success', params: { access_token: 'tokB', state: 'x1' } });
+	}
+
+	// Same path, different extra query (the demo button's user=demo): separate windows, and the
+	// demo tokens reach only the demo caller.
+	{
+		const before = createdWindows.length;
+		const normal = call(`${SITE}?state=n0`, 'n0');
+		const demo = call(`${SITE}?user=demo&state=d0`, 'd0');
+		assert.equal(createdWindows.length, before + 2, 'a demo login must not join a normal one');
+		redirect(createdWindows[before + 1], 'wcpos://auth?access_token=demoTok&state=d0');
+		assert.deepEqual(await demo, {
+			type: 'success',
+			params: { access_token: 'demoTok', state: 'd0' },
+		});
+		assert.equal(await isPending(normal), true, 'the normal caller must not get the demo tokens');
+		createdWindows[before].emit('closed');
+		assert.deepEqual(await normal, { type: 'dismiss' });
+	}
+
+	// The same login apart from state and hash joins one window.
+	{
+		const before = createdWindows.length;
+		const promises = [call(`${SITE}?state=h0#one`, 'h0'), call(`${SITE}?state=h1#two`, 'h1')];
+		assert.equal(createdWindows.length, before + 1, 'state and hash must not split a login');
+		redirect(createdWindows[before], 'wcpos://auth?access_token=abc&state=h0');
+		assert.deepEqual(await Promise.all(promises), [
+			{ type: 'success', params: { access_token: 'abc', state: 'h0' } },
+			{ type: 'success', params: { access_token: 'abc', state: 'h1' } },
+		]);
+	}
+
+	// A different redirectUri is a different login, even for the same authUrl apart from state.
+	{
+		const before = createdWindows.length;
+		const first = call(`${SITE}?state=r0`, 'r0', 'wcpos://auth');
+		const second = call(`${SITE}?state=r1`, 'r1', 'https://app.example.com/callback');
+		assert.equal(createdWindows.length, before + 2, 'a different redirectUri must not join');
+		createdWindows[before].emit('closed');
+		createdWindows[before + 1].emit('closed');
+		assert.deepEqual(await Promise.all([first, second]), [
+			{ type: 'dismiss' },
+			{ type: 'dismiss' },
+		]);
+	}
+
+	// An opaque-origin or unparseable URL keeps its state in the key, so it never joins.
+	assert.equal(new URL('custom-scheme:login').origin, 'null');
+	assert.throws(() => new URL('not a url ?state=u0'));
+	for (const [urlA, urlB] of [
+		['custom-scheme:login?state=o0', 'custom-scheme:login?state=o1'],
+		['not a url ?state=u0', 'not a url ?state=u1'],
+	]) {
+		const before = createdWindows.length;
+		const promises = [call(urlA, 's0'), call(urlB, 's1')];
+		assert.equal(createdWindows.length, before + 2, `${urlA} must not join ${urlB}`);
+		createdWindows[before].emit('closed');
+		createdWindows[before + 1].emit('closed');
+		assert.deepEqual(await Promise.all(promises), [{ type: 'dismiss' }, { type: 'dismiss' }]);
+	}
+
+	// Setup that throws leaves nothing registered: the next call opens a new window.
+	{
+		const before = createdWindows.length;
+		throwNextLoad = true;
+		await assert.rejects(call(`${SITE}?state=t0`, 't0'), /loadURL threw/);
+		assert.equal(createdWindows.length, before + 1);
+		const next = call(`${SITE}?state=t1`, 't1');
+		assert.equal(createdWindows.length, before + 2, 'must not join a window whose setup threw');
+		redirect(createdWindows[before + 1], 'wcpos://auth?access_token=abc&state=t1');
+		assert.deepEqual(await next, { type: 'success', params: { access_token: 'abc', state: 't1' } });
 	}
 
 	process.exitCode = 0;
