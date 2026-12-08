@@ -15,8 +15,8 @@ type DialogCall = {
 
 const CLEAR_FLAG = '--clear-app-data-on-startup';
 
-const onListeners = new Map<string, Listener>();
 let clearDataRequest: Listener | undefined;
+let onClearData: Listener | undefined;
 const dialogCalls: DialogCall[] = [];
 const relaunchCalls: { args?: string[] }[] = [];
 let quitCalls = 0;
@@ -28,11 +28,6 @@ const resetRecorders = () => {
 };
 
 const fakeElectron = {
-	ipcMain: {
-		on(channel: string, fn: Listener) {
-			onListeners.set(channel, fn);
-		},
-	},
 	dialog: {
 		showMessageBox(opts: Record<string, unknown>) {
 			return new Promise<DialogResult>((resolve, reject) => {
@@ -81,7 +76,7 @@ const lastDialog = () => {
 async function handleRegistered() {
 	resetRecorders();
 	assert.ok(clearDataRequest, "'clearData:request' handler is exported");
-	assert.ok(onListeners.has('clearData'), "'clearData' is still in the on map");
+	assert.ok(onClearData, "'clearData' listener is exported");
 }
 
 async function pendingDialogDoesNotSettle() {
@@ -135,9 +130,8 @@ async function yesRelaunchesAfterTheReply() {
 
 async function legacyChannelStillRelaunchesOnYes() {
 	resetRecorders();
-	const listener = onListeners.get('clearData');
-	assert.ok(listener, "'clearData' listener is registered");
-	listener({}, undefined);
+	assert.ok(onClearData, "'clearData' listener is exported");
+	onClearData({}, undefined);
 	lastDialog().resolve({ response: 0 });
 	// Two turns: the dialog answer is only seen after this turn's microtasks,
 	// and the relaunch is scheduled on the macrotask after that.
@@ -160,7 +154,10 @@ async function dialogRejectionRejectsTheInvoke() {
 async function main() {
 	try {
 		// eslint-disable-next-line @typescript-eslint/no-require-imports
-		({ clearDataRequest } = require('./clear-data') as { clearDataRequest: Listener });
+		({ clearDataRequest, onClearData } = require('./clear-data') as {
+			clearDataRequest: Listener;
+			onClearData: Listener;
+		});
 	} finally {
 		mutableModule._load = originalLoad;
 	}

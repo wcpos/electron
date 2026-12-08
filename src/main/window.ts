@@ -1,6 +1,6 @@
 import * as path from 'path';
 
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow } from 'electron';
 import serve from 'electron-serve';
 
 import { guardMainFrameNavigation } from './app-origin';
@@ -10,6 +10,8 @@ import { openExternalSafely } from './safe-external-url';
 import { applyWindowColorScheme, isWindowColorScheme, titleBarOptions } from './title-bar';
 import { isDevelopment } from './util';
 import { revealWhenReady } from './window-reveal';
+
+import type { SendListener } from './ipc-handlers';
 
 // Keep in sync with src/preload.ts.
 const APP_VERSION_ARG_PREFIX = '--wcpos-app-version=';
@@ -127,11 +129,14 @@ export const getMainWindow = (): BrowserWindow | null => {
 };
 
 // The renderer reports its theme so the Windows/Linux window controls stay legible on it.
-ipcMain.on('window-color-scheme', (event, scheme: unknown) => {
+export const onWindowColorScheme: SendListener<'window-color-scheme'> = (
+	event,
+	scheme: unknown
+) => {
 	if (!isWindowColorScheme(scheme)) {
 		log.warn(`[window-color-scheme] ignored unknown scheme: ${String(scheme)}`);
 		return;
 	}
 	const window = BrowserWindow.fromWebContents(event.sender);
 	if (window) applyWindowColorScheme(window, scheme);
-});
+};

@@ -19,18 +19,12 @@ class FakeStore {
 	}
 }
 
-// telemetry-consent.ts registers an ipcMain listener and pulls ./log (Sentry,
-// electron-log, dialog) at import; stub both so the pure transition is testable.
-const ipcListeners = new Map<string, (...args: unknown[]) => void>();
+// telemetry-consent.ts pulls ./log (Sentry, electron-log, dialog) at import; stub
+// it so the pure transition is testable.
 const electronStub = {
 	app: { on() {}, getVersion: () => 'test' },
 	BrowserWindow: { getAllWindows: (): unknown[] => [] },
 	dialog: {},
-	ipcMain: {
-		on(channel: string, listener: (...args: unknown[]) => void) {
-			ipcListeners.set(channel, listener);
-		},
-	},
 };
 const logCalls: string[] = [];
 const logStub = {
@@ -96,7 +90,7 @@ try {
 	const { isAbortedShellLoad, scrubBreadcrumbUrl, shouldDropEvent } =
 		require('./sentry-filters') as typeof import('./sentry-filters');
 
-	const { applyTelemetryConsent } =
+	const { applyTelemetryConsent, onTelemetryConsent } =
 		require('./telemetry-consent') as typeof import('./telemetry-consent');
 
 	// --- install id -----------------------------------------------------------
@@ -168,14 +162,13 @@ try {
 	assert.deepEqual(calls, [], 'unknown values change nothing');
 
 	// Module wiring: boot honours a persisted "allowed", and the IPC listener
-	// routes through the same transition.
+	// (registered by ipc-handlers.ts) routes through the same transition.
 	assert.equal(
 		logCalls.includes('enable'),
 		false,
 		'no persisted consent → Sentry stays off at boot'
 	);
-	const consentListener = ipcListeners.get('telemetry-consent');
-	assert.ok(consentListener, 'registers the telemetry-consent IPC listener');
+	const consentListener = onTelemetryConsent as (event: unknown, value: unknown) => void;
 	consentListener({}, 'allowed');
 	assert.deepEqual(logCalls.splice(0), ['enable'], 'IPC allowed → enableSentry');
 	assert.equal(backing.get('telemetryConsent'), 'allowed', 'IPC allowed is persisted');

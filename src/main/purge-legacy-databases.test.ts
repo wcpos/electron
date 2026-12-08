@@ -13,7 +13,6 @@ mutableModule._load = function (request: string, ...args: any[]) {
 	if (request === 'electron') {
 		return {
 			app: { getPath: () => fixture },
-			ipcMain: { on() {} },
 		};
 	}
 	if (request === './log')

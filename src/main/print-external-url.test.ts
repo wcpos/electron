@@ -71,15 +71,10 @@ class BrowserWindowMock {
 }
 
 type IpcListener = (event: unknown, args: unknown) => unknown;
-const ipcOnListeners = new Map<string, IpcListener>();
+let listener: IpcListener;
 
 const electronMock = {
 	BrowserWindow: BrowserWindowMock,
-	ipcMain: {
-		on(channel: string, listener: IpcListener) {
-			ipcOnListeners.set(channel, listener);
-		},
-	},
 };
 
 const loggerMock = { info() {}, warn() {}, error() {} };
@@ -107,8 +102,6 @@ function startJob(args: { externalURL: unknown; printJobId: unknown }) {
 	const sent: unknown[][] = [];
 	let senderDestroyed = false;
 	const before = BrowserWindowMock.created.length;
-	const listener = ipcOnListeners.get('print-external-url');
-	assert.ok(listener, 'print-external-url should register an ipc listener');
 	const sender = {
 		isDestroyed: () => senderDestroyed,
 		send: (...msg: unknown[]) => {
@@ -117,7 +110,7 @@ function startJob(args: { externalURL: unknown; printJobId: unknown }) {
 			sent.push(msg);
 		},
 	};
-	listener!({ sender }, args);
+	listener({ sender }, args);
 	const win = BrowserWindowMock.created[before];
 	const destroySender = () => (senderDestroyed = true);
 	return { sent, win, created: BrowserWindowMock.created.length - before, destroySender };
@@ -131,7 +124,9 @@ async function main() {
 	mock.timers.enable({ apis: ['setTimeout'] });
 	try {
 		// eslint-disable-next-line @typescript-eslint/no-require-imports
-		require('./print-external-url');
+		({ onPrintExternalUrl: listener } = require('./print-external-url') as {
+			onPrintExternalUrl: IpcListener;
+		});
 	} finally {
 		mutableModule._load = originalLoad;
 	}

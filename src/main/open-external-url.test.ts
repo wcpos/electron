@@ -7,20 +7,15 @@ type ModuleWithMutableLoad = typeof Module & {
 type Listener = (event: unknown, url: string) => void;
 
 async function main() {
-	const listeners = new Map<string, Listener>();
 	const shellCalls: string[] = [];
 	const noop = (): void => undefined;
 	const mutableModule = Module as ModuleWithMutableLoad;
 	const originalLoad = mutableModule._load;
+	let listener: Listener;
 	try {
 		mutableModule._load = function (request, parent, isMain) {
 			if (request === 'electron') {
 				return {
-					ipcMain: {
-						on(channel: string, listener: Listener) {
-							listeners.set(channel, listener);
-						},
-					},
 					shell: {
 						async openExternal(url: string) {
 							shellCalls.push(url);
@@ -33,13 +28,13 @@ async function main() {
 			return originalLoad.call(this, request, parent, isMain);
 		};
 		// eslint-disable-next-line @typescript-eslint/no-require-imports
-		require('./open-external-url');
+		({ onOpenExternalUrl: listener } = require('./open-external-url') as {
+			onOpenExternalUrl: Listener;
+		});
 	} finally {
 		mutableModule._load = originalLoad;
 	}
 
-	const listener = listeners.get('open-external-url');
-	assert.ok(listener);
 	listener({}, 'file:///C:/Windows/System32/calc.exe');
 	await new Promise((resolve) => setImmediate(resolve));
 	assert.deepEqual(shellCalls, []);
