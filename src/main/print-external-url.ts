@@ -1,6 +1,8 @@
-import { BrowserWindow, ipcMain, IpcMainEvent } from 'electron';
+import { BrowserWindow, IpcMainEvent } from 'electron';
 
 import { logger } from './log';
+
+import type { SendListener } from './ipc-handlers';
 
 // A hidden print window whose page never finishes loading reports an error and closes after this.
 const PRINT_LOAD_TIMEOUT_MS = 30_000;
@@ -127,7 +129,7 @@ function printExternalURL(externalURL: string, printJobId: string, event: IpcMai
 	);
 }
 
-ipcMain.on('print-external-url', (event, args) => {
+export const onPrintExternalUrl: SendListener<'print-external-url'> = (event, args) => {
 	const { externalURL, printJobId } = args ?? {};
 	logger.info('Received print request for URL:', externalURL);
 	if (typeof printJobId !== 'string' || !PRINT_JOB_ID.test(printJobId)) {
@@ -140,4 +142,4 @@ ipcMain.on('print-external-url', (event, args) => {
 		return;
 	}
 	printExternalURL(externalURL, printJobId, event);
-});
+};

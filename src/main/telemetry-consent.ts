@@ -1,10 +1,10 @@
-import { ipcMain } from 'electron';
 import Store from 'electron-store';
 
 import { resetInstallId } from './install-id';
 import { disableSentry, enableSentry, logger } from './log';
 
 import type { TelemetryConsent } from '../ipc-channels';
+import type { SendListener } from './ipc-handlers';
 
 /**
  * Gates the main-process Sentry client on the merchant's tracking consent.
@@ -67,8 +67,8 @@ if (store.get('telemetryConsent') === 'allowed') {
 	enableSentry();
 }
 
-ipcMain.on('telemetry-consent', (_event, value: unknown) => {
+export const onTelemetryConsent: SendListener<'telemetry-consent'> = (_event, value: unknown) => {
 	if (applyTelemetryConsent(value, deps) === null) {
 		logger.warn(`[telemetry-consent] ignored unknown consent value: ${String(value)}`);
 	}
-});
+};

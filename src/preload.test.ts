@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import Module from 'node:module';
 import path from 'node:path';
 
 import { IPC_RENDERER_KEY_PREFIX } from 'rxdb/plugins/electron';
 
-import { INVOKE_CHANNELS, SEND_CHANNELS } from './ipc-channels';
+import { INVOKE_CHANNELS } from './ipc-channels';
 
 import type { TypedIpcRenderer } from './ipc-channels';
 
@@ -373,32 +372,10 @@ async function main() {
 	// main process and nothing appeared in the transport log.
 	//
 	// Sampling channels cannot catch that. The invariant is the coverage
-	// relation itself. For invoke channels it is now structural: main
-	// registers them from one table typed over INVOKE_CHANNELS
-	// (src/main/ipc-handlers.ts, pinned by ipc-handlers.test.ts). Send
-	// channels are still registered ad hoc, so they are checked against the source.
+	// relation itself, and it is now structural: main registers invoke and send
+	// channels from tables typed over INVOKE_CHANNELS and SEND_CHANNELS
+	// (src/main/ipc-handlers.ts, pinned by ipc-handlers.test.ts).
 	// ------------------------------------------------------------------
-	const collectSourceFiles = (dir: string, acc: string[] = []): string[] => {
-		for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-			const full = path.join(dir, entry.name);
-			if (entry.isDirectory()) collectSourceFiles(full, acc);
-			else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts')) acc.push(full);
-		}
-		return acc;
-	};
-
-	const sourceFiles = collectSourceFiles(path.join(__dirname));
-	const sources = sourceFiles.map((file) => fs.readFileSync(file, 'utf8')).join('\n');
-
-	const registeredSendChannels = new Set(
-		[...sources.matchAll(/ipcMain\.on\(\s*'([^']+)'/g)].map((m) => m[1])
-	);
-	for (const channel of registeredSendChannels) {
-		assert.ok(
-			(SEND_CHANNELS as readonly string[]).includes(channel),
-			`main listens on send channel '${channel}' but the preload allowlist does not permit it`
-		);
-	}
 
 	// The exact invoke allowlist. Adding or dropping a channel must change this list on purpose:
 	// each name is probed through the real bridge, and a name outside it is refused before IPC.

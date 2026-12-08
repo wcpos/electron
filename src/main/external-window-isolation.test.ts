@@ -41,15 +41,9 @@ class BrowserWindowMock {
 }
 
 type IpcListener = (event: unknown, args: unknown) => unknown;
-const ipcOnListeners = new Map<string, IpcListener>();
 
 const electronMock = {
 	BrowserWindow: BrowserWindowMock,
-	ipcMain: {
-		on(channel: string, listener: IpcListener) {
-			ipcOnListeners.set(channel, listener);
-		},
-	},
 };
 
 const loggerMock = { info() {}, warn() {}, error() {} };
@@ -73,18 +67,19 @@ mutableModule._load = function patchedLoad(
 
 async function main() {
 	let authListener: IpcListener;
+	let printListener: IpcListener;
 	try {
 		// eslint-disable-next-line @typescript-eslint/no-require-imports
-		require('./print-external-url');
+		({ onPrintExternalUrl: printListener } = require('./print-external-url') as {
+			onPrintExternalUrl: IpcListener;
+		});
 		// eslint-disable-next-line @typescript-eslint/no-require-imports
 		({ authPrompt: authListener } = require('./auth-handler') as { authPrompt: IpcListener });
 	} finally {
 		mutableModule._load = originalLoad;
 	}
 
-	const printListener = ipcOnListeners.get('print-external-url');
-	assert.ok(printListener, 'print-external-url should register an ipc listener');
-	printListener!(
+	printListener(
 		{ sender: { send() {} } },
 		{ externalURL: 'https://store.example.com/receipt?key=wc_order_x', printJobId: 'job-1' }
 	);

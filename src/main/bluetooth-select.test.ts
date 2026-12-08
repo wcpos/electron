@@ -2,6 +2,14 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import Module from 'node:module';
 
+import { SEND_CHANNELS } from '../ipc-channels';
+
+// ipc-handlers.ts leaves these replies to the chooser (PER_WINDOW); the emits below pin the
+// names the chooser listens on, and the preload must allow each of them.
+for (const channel of ['bluetooth-device-selected']) {
+	assert.ok((SEND_CHANNELS as readonly string[]).includes(channel), `${channel} is a send channel`);
+}
+
 type ModuleWithMutableLoad = typeof Module & {
 	_load: (request: string, parent: NodeModule | null, isMain: boolean) => unknown;
 };
