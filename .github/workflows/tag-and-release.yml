@@ -31,6 +31,10 @@ on:
           - macos-arm64
           - windows
           - linux
+      dry_run:
+        description: "Build, sign and make every installer, then stop: nothing is uploaded, tagged or released; the installers are kept as run artefacts for 1 day"
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.inputs.platform }}
@@ -91,7 +95,7 @@ jobs:
           printf 'Lane: %s\nVersion: %s\n' "$lane" "$version" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Tag the next-lane build at this commit
-        if: steps.lane.outputs.lane == 'next'
+        if: steps.lane.outputs.lane == 'next' && !inputs.dry_run
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.lane.outputs.version }}
@@ -237,8 +241,18 @@ jobs:
           # Uploads main-process source maps (webpack.main.config.ts). Unset →
           # the build is byte-for-byte the pre-Sentry-maps build, so a missing
           # secret degrades stack traces, never the release.
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-        run: pnpm run publish-app
+          # A dry run withholds it: the maps would otherwise land on the live WCPOS@<version> Sentry release.
+          SENTRY_AUTH_TOKEN: ${{ !inputs.dry_run && secrets.SENTRY_AUTH_TOKEN || '' }}
+        run: pnpm run ${{ inputs.dry_run && 'make' || 'publish-app' }}
+
+      - name: 📦 Keep the dry-run installers (1 day)
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dry-run-macos-x64
+          path: out/make/
+          retention-days: 1
+          if-no-files-found: error
 
   publish-macos-arm64:
     needs:
@@ -322,9 +336,18 @@ jobs:
           APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASS }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_AUTH_TOKEN: ${{ !inputs.dry_run && secrets.SENTRY_AUTH_TOKEN || '' }}
           ARCH: arm64
-        run: pnpm run publish-app -- --arch=arm64 --platform=darwin
+        run: pnpm run ${{ inputs.dry_run && 'make' || 'publish-app' }} -- --arch=arm64 --platform=darwin
+
+      - name: 📦 Keep the dry-run installers (1 day)
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dry-run-macos-arm64
+          path: out/make/
+          retention-days: 1
+          if-no-files-found: error
 
   publish-windows:
     needs: build-expo
@@ -403,8 +426,17 @@ jobs:
       - name: 🚀 Publish Windows release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-        run: pnpm run publish-app
+          SENTRY_AUTH_TOKEN: ${{ !inputs.dry_run && secrets.SENTRY_AUTH_TOKEN || '' }}
+        run: pnpm run ${{ inputs.dry_run && 'make' || 'publish-app' }}
+
+      - name: 📦 Keep the dry-run installers (1 day)
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dry-run-windows
+          path: out/make/
+          retention-days: 1
+          if-no-files-found: error
 
   validate-flathub-extra-data:
     runs-on: ubuntu-latest
@@ -497,8 +529,8 @@ jobs:
       - name: 🚀 Publish Linux release (.deb / .rpm)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-        run: pnpm run publish-app
+          SENTRY_AUTH_TOKEN: ${{ !inputs.dry_run && secrets.SENTRY_AUTH_TOKEN || '' }}
+        run: pnpm run ${{ inputs.dry_run && 'make' || 'publish-app' }}
 
       # --- Non-blocking Flatpak attempt below: every step is continue-on-error ---
 
@@ -528,7 +560,7 @@ jobs:
         run: npx electron-forge make --targets=@electron-forge/maker-flatpak --skip-package
 
       - name: ⬆️ Upload Flatpak to release (non-blocking)
-        if: steps.make-flatpak.outcome == 'success'
+        if: steps.make-flatpak.outcome == 'success' && !inputs.dry_run
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -543,6 +575,15 @@ jobs:
             echo "Uploading $f to release v$version"
             gh release upload "v$version" "$f" --clobber
           done
+
+      - name: 📦 Keep the dry-run installers (1 day)
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dry-run-linux
+          path: out/make/
+          retention-days: 1
+          if-no-files-found: error
 
       - name: 📋 Report Flatpak result
         if: steps.flatpak-runtime.outcome != 'success' || steps.make-flatpak.outcome != 'success'
@@ -567,7 +608,7 @@ jobs:
       - publish-windows
       - publish-linux
     if: >-
-      ${{ !cancelled() && (
+      ${{ !cancelled() && !inputs.dry_run && (
         needs.publish-macos.result == 'success' ||
         needs.publish-macos-arm64.result == 'success' ||
         needs.publish-windows.result == 'success' ||

@@ -184,7 +184,7 @@ Packaging is driven by [Electron Forge](https://www.electronforge.io/) ([`forge.
 
 The desktop build's renderer comes from wcpos/monorepo at the ref in [`.monorepo-ref`](./.monorepo-ref); bump it in the same PR as the version bump.
 
-A release is a hand dispatch of the [Publish workflow](./.github/workflows/tag-and-release.yml) (`gh workflow run tag-and-release.yml -f platform=all`; a push to `main` starts no build): it builds the Expo renderer, then builds, signs and publishes platform installers as a draft on [GitHub Releases](https://github.com/wcpos/electron/releases) for a person to publish. Installed apps check for updates against `https://updates.wcpos.com` and apply new release assets in place. Changes are tracked in [`CHANGELOG.md`](./CHANGELOG.md).
+A release is a hand dispatch of the [Publish workflow](./.github/workflows/tag-and-release.yml) (`gh workflow run tag-and-release.yml -f platform=all`; a push to `main` starts no build): it builds the Expo renderer, then builds, signs and publishes platform installers as a draft on [GitHub Releases](https://github.com/wcpos/electron/releases) for a person to publish. Dispatch it with `-f dry_run=true` to build, sign and make every installer without publishing anything: no tag, no release, no Sentry upload; the installers are kept as run artefacts for a day. Installed apps check for updates against `https://updates.wcpos.com` and apply new release assets in place. Changes are tracked in [`CHANGELOG.md`](./CHANGELOG.md).
 
 ## 🤝 Contributing
 
