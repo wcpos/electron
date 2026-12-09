@@ -4,7 +4,7 @@ import { isAppUrl } from './app-origin';
 import { logger } from './log';
 
 /**
- * The state machine behind a device chooser (serial, HID): one pending callback,
+ * The state machine behind a device chooser (Bluetooth, serial, HID): one pending callback,
  * invoked exactly once, answered only by the renderer document that opened it.
  *
  * - The reply must come from this window's trusted main frame AND the frame that
