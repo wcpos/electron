@@ -17,7 +17,7 @@ async function main() {
 	const webpackMainPath = path.join(buildPath, '.webpack', 'main');
 
 	fs.mkdirSync(webpackMainPath, { recursive: true });
-	fs.writeFileSync(path.join(webpackMainPath, 'index.js'), '// packaged main entry');
+	fs.writeFileSync(path.join(webpackMainPath, 'index.cjs'), '// packaged main entry');
 
 	try {
 		assert.equal(
@@ -64,7 +64,7 @@ async function main() {
 			'arm64'
 		);
 
-		const packagedRequire = createRequire(path.join(webpackMainPath, 'index.js'));
+		const packagedRequire = createRequire(path.join(webpackMainPath, 'index.cjs'));
 		const nodeGypBuildPath = path.join(buildPath, 'node_modules', 'node-gyp-build');
 		const usbEntry = packagedRequire.resolve('usb');
 		const usbModule = packagedRequire('usb') as typeof import('usb');
@@ -165,7 +165,7 @@ async function main() {
 	try {
 		const linuxWebpackMainPath = path.join(linuxBuildPath, '.webpack', 'main');
 		fs.mkdirSync(linuxWebpackMainPath, { recursive: true });
-		fs.writeFileSync(path.join(linuxWebpackMainPath, 'index.js'), '// packaged main entry');
+		fs.writeFileSync(path.join(linuxWebpackMainPath, 'index.cjs'), '// packaged main entry');
 
 		await forgeConfig.hooks.packageAfterPrune(
 			forgeConfig as any,
@@ -186,7 +186,7 @@ async function main() {
 		);
 
 		if (process.platform === 'linux' && process.arch === 'x64') {
-			const nodeGypBuild = createRequire(path.join(linuxWebpackMainPath, 'index.js'))(
+			const nodeGypBuild = createRequire(path.join(linuxWebpackMainPath, 'index.cjs'))(
 				path.join(linuxBuildPath, 'node_modules', 'node-gyp-build')
 			) as { resolve: (dir: string) => string };
 			const resolved = nodeGypBuild.resolve(linuxUsb);
