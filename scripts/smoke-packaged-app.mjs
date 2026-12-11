@@ -97,7 +97,7 @@ const readIfPresent = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'ut
 export function crossCheckArtifact(appDir) {
 	const resources = path.join(appDir, 'Contents', 'Resources');
 	const preload = readIfPresent(
-		path.join(resources, 'app', '.webpack', 'renderer', 'main_window', 'preload.js')
+		path.join(resources, 'app', '.webpack', 'renderer', 'main_window', 'preload.cjs')
 	);
 	if (!preload) fail('preload not found at the expected path, so the static cross-check cannot run');
 
