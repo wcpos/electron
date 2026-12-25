@@ -8,7 +8,7 @@ import { MakerSquirrel } from '@electron-forge/maker-squirrel';
 import { MakerZIP } from '@electron-forge/maker-zip';
 // import { AutoUnpackNativesPlugin } from '@electron-forge/plugin-auto-unpack-natives';
 import { WebpackPlugin } from '@electron-forge/plugin-webpack';
-import { PublisherGithub } from '@electron-forge/publisher-github';
+import { PublisherGitHub } from '@electron-forge/publisher-github';
 import { copy, move, pathExists, remove } from 'fs-extra';
 // import PublisherGithubLatestYml from 'publisher-github-latest-yml';
 
@@ -217,7 +217,7 @@ const config: ForgeConfig = {
 			: []),
 	],
 	publishers: [
-		new PublisherGithub({
+		new PublisherGitHub({
 			// https://js.electronforge.io/modules/_electron_forge_publisher_github.html
 			repository: {
 				owner: 'wcpos',

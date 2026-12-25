@@ -70,7 +70,7 @@ function fakeApp(t, { preload = "const INVOKE_CHANNELS = ['http-request', 'novu'
 	if (preload !== null) {
 		const preloadDir = path.join(resources, 'app', '.webpack', 'renderer', 'main_window');
 		fs.mkdirSync(preloadDir, { recursive: true });
-		fs.writeFileSync(path.join(preloadDir, 'preload.js'), preload);
+		fs.writeFileSync(path.join(preloadDir, 'preload.cjs'), preload);
 	}
 	if (renderer) {
 		const jsDir = path.join(resources, 'dist', '_expo', 'static', 'js', 'web');
